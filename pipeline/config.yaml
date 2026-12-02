@@ -1,0 +1,39 @@
+# TunaTemp pipeline configuration. Units: °C, km, hours, degrees (WGS84, lon -180..180).
+# Values marked "tune" are starting guesses to be adjusted against the Phase 0 reference days.
+
+region:
+  name: central-north-ca
+  # Point Sur (36.31N) to Punta Gorda (40.25N); west edge = 100 nm off Punta Gorda (PLAN.md).
+  bbox:
+    lon_min: -126.55
+    lat_min: 36.2
+    lon_max: -121.7
+    lat_max: 40.35
+  home_port:
+    name: Pillar Point
+    lon: -122.4836
+    lat: 37.5012
+
+grid:
+  analysis_deg: 0.02 # native ACSPO L3U/L3C resolution; compositing + fronts run here
+  display_deg: 0.01 # display grid column spacing; rows evenly spaced in Web Mercator y (ADR-010)
+
+composite:
+  windows_h: [24, 72]
+  quality_level_min: 5 # ACSPO / GHRSST quality_level
+  seam_max_age_jump_h: 6 # tune: suppress gradients between pixels whose ages differ more than this
+
+fronts:
+  smoothing_sigma_km: 2.0 # tune
+  gradient_threshold_c_per_km: 0.15 # tune (~0.5 °F per mile ≈ 0.17 °C/km)
+  min_length_km: 10.0 # tune
+
+isotherms:
+  step_f: 0.5
+
+display:
+  sst_range_f: [52, 66]
+  chl_range_mg_m3: [0.05, 10.0] # log scale
+
+publish:
+  retention_days: 30

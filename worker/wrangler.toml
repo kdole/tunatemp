@@ -1,0 +1,17 @@
+# Cloudflare Worker that dispatches the pipeline workflow on a schedule (ADR-006, Phase 6).
+# Not deployed yet. Until then, pipeline.yml runs on GitHub's own `schedule:` trigger.
+name = "tunatemp-dispatch"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_REPO = "kdole/tunatemp"
+WORKFLOW_FILE = "pipeline.yml"
+GITHUB_REF = "main"
+
+# Enable in Phase 6, with times taken from the latencies measured in Phase 0 (UTC).
+# [triggers]
+# crons = ["15 */3 * * *"]
+
+# Secret (set with `npx wrangler secret put GITHUB_DISPATCH_TOKEN`):
+#   fine-grained PAT, this repo only, Actions: read & write. Log its expiry in docs/PROGRESS.md.

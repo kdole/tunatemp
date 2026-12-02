@@ -1,0 +1,201 @@
+"""ERDDAP griddap access: dataset metadata and bbox/time subset requests.
+
+ERDDAP datasets differ in dimension order, latitude direction and longitude convention
+(-180..180 vs 0..360). We read the dataset's /info/ metadata and build the subset
+query from it rather than assuming.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+import xarray as xr
+
+from tunatemp.config import BBox
+
+TIMEOUT = httpx.Timeout(30.0, read=180.0)
+USER_AGENT = "tunatemp-pipeline (+https://tunatemp.com)"
+
+LAT_NAMES = {"latitude", "lat"}
+LON_NAMES = {"longitude", "lon"}
+
+
+@dataclass
+class Dimension:
+    name: str
+    actual_range: tuple[float, float] | None = None  # (first, last) as ERDDAP reports min, max
+    descending: bool = False
+
+
+@dataclass
+class DatasetInfo:
+    server: str
+    dataset_id: str
+    dimensions: list[Dimension]
+    variables: dict[str, list[str]] = field(default_factory=dict)  # var -> its dimension names
+    attributes: dict[str, str] = field(default_factory=dict)  # NC_GLOBAL attributes
+
+    def dim(self, names: set[str]) -> Dimension | None:
+        return next((d for d in self.dimensions if d.name in names), None)
+
+    @property
+    def lon360(self) -> bool:
+        lon = self.dim(LON_NAMES)
+        return bool(lon and lon.actual_range and lon.actual_range[1] > 180)
+
+    @property
+    def time_coverage_end(self) -> datetime | None:
+        t = self.dim({"time"})
+        if t is None or t.actual_range is None:
+            return None
+        return datetime.fromtimestamp(t.actual_range[1], tz=UTC)
+
+
+def _parse_range(value: str) -> tuple[float, float]:
+    lo, hi = (float(x) for x in value.split(","))
+    return lo, hi
+
+
+def parse_info(server: str, dataset_id: str, info_json: dict) -> DatasetInfo:
+    """Parse ERDDAP's /info/<id>/index.json table into a DatasetInfo."""
+    cols = info_json["table"]["columnNames"]
+    i_type, i_var, i_attr, i_val = (
+        cols.index(c) for c in ("Row Type", "Variable Name", "Attribute Name", "Value")
+    )
+    dims: dict[str, Dimension] = {}
+    order: list[str] = []
+    variables: dict[str, list[str]] = {}
+    global_attrs: dict[str, str] = {}
+    for row in info_json["table"]["rows"]:
+        rtype, var, attr, val = row[i_type], row[i_var], row[i_attr], row[i_val]
+        if rtype == "dimension":
+            dims[var] = Dimension(var)
+            order.append(var)
+        elif rtype == "variable":
+            # Value column lists the variable's dimensions, e.g. "time, latitude, longitude"
+            variables[var] = [d.strip() for d in str(val).split(",") if d.strip()]
+        elif rtype == "attribute" and var == "NC_GLOBAL":
+            global_attrs[attr] = val
+        elif rtype == "attribute" and var in dims and attr == "actual_range":
+            dims[var].actual_range = _parse_range(val)
+    # actual_range is (min, max) and says nothing about direction; fetch_info sets
+    # `descending` from the first axis value.
+    return DatasetInfo(server, dataset_id, [dims[n] for n in order], variables, global_attrs)
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+
+
+def fetch_info(server: str, dataset_id: str, client: httpx.Client | None = None) -> DatasetInfo:
+    """Fetch dataset metadata, including the direction of the latitude axis."""
+    own = client is None
+    client = client or _client()
+    try:
+        r = client.get(f"{server.rstrip('/')}/info/{dataset_id}/index.json")
+        r.raise_for_status()
+        info = parse_info(server, dataset_id, r.json())
+        lat = info.dim(LAT_NAMES)
+        if lat is not None and lat.actual_range is not None:
+            # actual_range is (min, max); the first axis value tells us the direction.
+            r = client.get(griddap_url(info, f"{lat.name}[0]", fmt="json"))
+            r.raise_for_status()
+            first = r.json()["table"]["rows"][0][0]
+            lat.descending = first > lat.actual_range[0]
+        return info
+    finally:
+        if own:
+            client.close()
+
+
+def _fmt(x: float) -> str:
+    return f"{x:.4f}".rstrip("0").rstrip(".")
+
+
+def subset_query(
+    info: DatasetInfo,
+    variables: list[str],
+    bbox: BBox,
+    time: str | tuple[str, str] = "last",
+) -> str:
+    """Build the griddap query string (after '?') for `variables` within `bbox`.
+
+    `time` is "last", an ISO time, or a (start, end) pair of ISO times.
+    Non-spatial, non-time dimensions (altitude, zlev, depth) take their first index.
+    """
+    lon_min, lon_max = bbox.lon_min, bbox.lon_max
+    if info.lon360:
+        if lon_min < 0 <= lon_max:
+            raise ValueError("bbox crosses the prime meridian; not supported for 0..360 datasets")
+        lon_min, lon_max = lon_min % 360, lon_max % 360
+
+    parts = []
+    for var in variables:
+        dims = info.variables.get(var) or [d.name for d in info.dimensions]
+        constraint = ""
+        for name in dims:
+            dim = next((d for d in info.dimensions if d.name == name), Dimension(name))
+            if name == "time":
+                if time == "last":
+                    constraint += "[(last)]"
+                elif isinstance(time, tuple):
+                    constraint += f"[({time[0]}):({time[1]})]"
+                else:
+                    constraint += f"[({time})]"
+            elif name in LAT_NAMES:
+                a, b = (
+                    (bbox.lat_max, bbox.lat_min) if dim.descending else (bbox.lat_min, bbox.lat_max)
+                )
+                constraint += f"[({_fmt(a)}):({_fmt(b)})]"
+            elif name in LON_NAMES:
+                constraint += f"[({_fmt(lon_min)}):({_fmt(lon_max)})]"
+            else:
+                constraint += "[0]"
+        parts.append(var + constraint)
+    return ",".join(parts)
+
+
+def griddap_url(info: DatasetInfo, query: str, fmt: str = "nc") -> str:
+    # Percent-encode brackets etc.; some ERDDAP servers (Tomcat) reject them raw.
+    encoded = quote(query, safe="(),:.-_")
+    return f"{info.server.rstrip('/')}/griddap/{info.dataset_id}.{fmt}?{encoded}"
+
+
+def to_lon180(ds: xr.Dataset) -> xr.Dataset:
+    """Convert a 0..360 longitude coordinate to -180..180 and sort it."""
+    lon = next((n for n in ds.coords if n in LON_NAMES), None)
+    if lon is None or float(ds[lon].max()) <= 180:
+        return ds
+    return ds.assign_coords({lon: ((ds[lon] + 180) % 360) - 180}).sortby(lon)
+
+
+def fetch_subset(
+    info: DatasetInfo,
+    variables: list[str],
+    bbox: BBox,
+    time: str | tuple[str, str] = "last",
+    client: httpx.Client | None = None,
+) -> xr.Dataset:
+    """Download a netCDF subset and return it loaded in memory, lon in -180..180, lat ascending."""
+    url = griddap_url(info, subset_query(info, variables, bbox, time))
+    own = client is None
+    client = client or _client()
+    try:
+        r = client.get(url)
+        r.raise_for_status()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "subset.nc"
+            path.write_bytes(r.content)
+            with xr.open_dataset(path) as ds:
+                ds = ds.load()
+    finally:
+        if own:
+            client.close()
+    ds = to_lon180(ds)
+    lat = next((n for n in ds.coords if n in LAT_NAMES), None)
+    return ds.sortby(lat) if lat else ds
