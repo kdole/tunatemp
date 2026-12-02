@@ -1,0 +1,58 @@
+# Decisions (ADR log)
+
+Format: number, date, status (Proposed / Accepted / Superseded by N), context, decision, consequences.
+Append new entries; don't rewrite old ones — supersede them.
+
+---
+
+## ADR-001 — Use GitHub Actions to run the pipeline
+**2026-12-01 · Accepted**
+**Context:** We need a scheduled Python job, a few minutes long, several times a day, using the scientific stack (xarray, GDAL, scipy). Cost should be ~$0.
+**Decision:** Run it as a GitHub Actions workflow on standard Ubuntu runners.
+**Consequences:** Free on a public repo; private repos use the monthly free minutes. A full VM means no packaging pain and no 15-min limit (vs. Lambda). Drawbacks: GitHub's cron can start late or skip runs, and scheduled workflows on a public repo are auto-disabled after 60 days without activity → handled by ADR-006 (Worker dispatch). If we outgrow it: the same container runs on Cloud Run Jobs or AWS Batch.
+
+## ADR-002 — Store processed data on Cloudflare R2, served at data.tunatemp.com
+**2026-12-01 · Accepted**
+**Context:** Outputs change every few hours. GitHub Pages has a 1 GB site limit and a 100 GB/month soft bandwidth limit, and committing rasters would bloat the git history.
+**Decision:** Cloudflare R2 bucket, public through a custom domain (not r2.dev), CORS allowing tunatemp.com and localhost dev origins.
+**Consequences:** No egress fees; the free tier covers expected usage. Requires DNS on Cloudflare (ADR-004). Uploads use the S3-compatible API (boto3).
+
+## ADR-003 — Host the frontend as static files on GitHub Pages
+**2026-12-01 · Accepted**
+**Context:** Already familiar; static Vite build; no server needed.
+**Decision:** GitHub Pages with Actions-based deploy (`pages.yml`) and custom apex domain tunatemp.com.
+**Consequences:** Simple and free. **Caveat:** GitHub's terms don't allow Pages to be used primarily for a commercial SaaS. If TunaTemp ever charges users, move the same build output to Cloudflare Pages (DNS is already there).
+
+## ADR-004 — Move tunatemp.com DNS to Cloudflare
+**2026-12-01 · Accepted**
+**Context:** An R2 custom domain needs the zone on Cloudflare. A Worker and caching rules are also there.
+**Decision:** Point the registrar's nameservers to Cloudflare (registrar can stay where it is). GitHub Pages records are set to **DNS only** (grey cloud) so GitHub can issue its HTTPS certificate.
+**Consequences:** One DNS control plane. Proxying the apex through Cloudflare could be revisited later.
+
+## ADR-005 — Serve map layers as PMTiles from object storage
+**2026-12-01 · Accepted**
+**Context:** We want map tiles without running a tile server.
+**Decision:** One PMTiles archive per layer per run; MapLibre reads it with HTTP range requests through the `pmtiles` JS protocol. Small vector layers can be plain GeoJSON.
+**Consequences:** No backend; an immutable run folder can be cached forever. Raster tiles are pre-colored, so reading values needs ADR-007.
+
+## ADR-006 — Trigger runs from a Cloudflare Worker cron (Phase 6)
+**2026-12-01 · Proposed**
+**Context:** GitHub `schedule:` can be late, can skip runs, and auto-disables after 60 days without repo activity (off-season).
+**Decision:** A Worker with a cron trigger calls `POST /repos/{owner}/tunatemp/actions/workflows/pipeline.yml/dispatches` with a fine-grained PAT.
+**Consequences:** Runs start on time; the inactivity shutoff only applies to scheduled workflows, so it no longer affects us. The PAT must be renewed when it expires — record the expiry date in PROGRESS.md.
+
+## ADR-007 — Ship value grids alongside the colored tiles so the app can read values
+**2026-12-01 · Proposed**
+**Context:** Users want to tap and read °F / chlorophyll. Colored tiles don't keep the values.
+**Decision:** For each scalar layer, also write a compact int16 grid (scale/offset in a JSON header) for the whole bbox at grid resolution (~430×400 cells ≈ 350 KB raw, smaller gzipped).
+**Consequences:** Simple point lookup in the client; also makes client-side re-coloring possible later. Revisit if the region grows a lot.
+
+## ADR-008 — Use processed L3/L4 products; avoid MODIS-Aqua
+**2026-12-01 · Accepted**
+**Context:** Reprocessing raw passes ourselves (L1/L2) is a research project. MODIS-Aqua ocean color has degraded since 2023 and the mission is ending.
+**Decision:** Use ACSPO VIIRS/GOES SST, CoastWatch chlorophyll (incl. DINEOF gap-filled), PACE OCI L3, MUR as background only. No MODIS.
+**Consequences:** Limited by NOAA's cloud masking (may flag some real fronts as cloud). Revisit only if this becomes a visible problem.
+
+## ADR-009 — Store values in metric internally, show °F / knots in the UI
+**2026-12-01 · Accepted**
+**Decision:** Pipeline and data files use °C, mg/m³, m/s. The UI converts. Front thresholds are configured in °C/km.
