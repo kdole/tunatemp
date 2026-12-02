@@ -46,6 +46,11 @@ def test_parse_info_dimensions_and_variables():
     assert info.time_coverage_end.year == 2023
 
 
+def test_lon180_grid_overshooting_180_is_not_lon360():
+    info = erddap.parse_info(SERVER, "ds", info_json(lon_range="-180.01875, 180.01875"))
+    assert not info.lon360
+
+
 def test_subset_query_ascending_lat_lon180():
     info = erddap.parse_info(SERVER, "ds", info_json())
     q = erddap.subset_query(info, ["sst"], BBOX)

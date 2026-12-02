@@ -69,3 +69,16 @@ Append new entries; don't rewrite old ones — supersede them.
 **Context:** Two different GOES SST products exist. `ABI-L2-SSTF` on `s3://noaa-goes18` is the GOES-R ground-system product. It is a full-disk swath with `DQF` quality flags, so we'd have to subset and regrid it ourselves. NOAA STAR's ACSPO GOES-18 L3C is hourly, gridded at 0.02°, and uses GHRSST `quality_level`, the same convention as the VIIRS ACSPO L3U we composite with it.
 **Decision:** Use ACSPO GOES-18 L3C (PO.DAAC via `earthaccess`, or CoastWatch ERDDAP if it serves it with good latency). Keep AWS `ABI-L2-SSTF` as a fallback.
 **Consequences:** One quality convention and one family of algorithms across GOES and VIIRS, which means smaller bias seams in the composite. Needs Earthdata credentials (already needed for PACE). Check that GOES-18 is still GOES-West when we build this.
+**Note 2026-12-02:** Verified. The West Coast ERDDAP serves this exact product as `goes_west` (`ABI_G18-STAR-L3C-v2.90`, hourly, archive from 2022-06), with no login and bbox subsetting, so it's the primary access path. PO.DAAC (`G18-ABI-L3C-ACSPO-v2.90`) is the fallback.
+
+## ADR-012 — Gap-filled chlorophyll from Copernicus Marine, not CoastWatch DINEOF
+**2026-12-02 · Accepted** (replaces the DINEOF part of ADR-008)
+**Context:** S-NPP reached end of mission on 2026-11-02. CoastWatch's NRT gap-filled DINEOF chlorophyll was built from S-NPP + NOAA-20 and stopped on 2026-11-03. There's no successor on either CoastWatch ERDDAP. NOAA-20 VIIRS L3 chlorophyll there had also stalled (newest 2026-11-17 when checked).
+**Decision:** Use CMEMS `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D` (multi-sensor, gap-free, daily, 4 km) as the gap-filled layer. Observed chlorophyll comes from PACE OCI (`PACE_OCI_L3M_BGC_NRT`, later L2) and Sentinel-3A/B OLCI on CoastWatch. NOAA-20 VIIRS is used when it's current.
+**Consequences:** The Copernicus Marine account (already needed for altimetry) becomes a Phase 1 dependency. 4 km instead of 9 km, which is better. ~1.5 days behind. Revisit if CoastWatch publishes a NOAA-20/21 DINEOF product.
+
+## ADR-013 — Phase 0 "notebook" is a percent-format Python script
+**2026-12-02 · Accepted**
+**Context:** Notebooks with outputs bloat diffs and need output stripping. The checks also need to be re-runnable from the command line.
+**Decision:** `pipeline/notebooks/*.py` in `# %%` percent format. They run as plain scripts (`uv run python …`) or cell by cell in VS Code/Jupyter. Results are recorded in `docs/data-sources.md`, not in the file.
+**Consequences:** No `.ipynb` in git for now; nbstripout stays a dev dependency in case we add real notebooks.

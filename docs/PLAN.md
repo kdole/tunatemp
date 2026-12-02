@@ -29,7 +29,9 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - [ ] GitHub Pages, domain, Cloudflare DNS, R2 bucket, secrets (see the setup checklist in PROGRESS.md)
 - [ ] Accounts: NASA Earthdata, Copernicus Marine
 - [ ] Monorepo skeleton: `pipeline/` (uv project), `web/` (Vite), `worker/` (wrangler), `ci.yml`
-- [ ] **Confirm every dataset ID and URL in `docs/data-sources.md`** with a notebook that pulls one day for the bbox and plots it
+- [x] Scaffold checks (2026-12-02): CI, `pipeline/` tests, `web/` builds
+- [~] **Confirm every dataset ID and URL in `docs/data-sources.md`** (`pipeline/notebooks/phase0_sources.py`, ADR-013). ERDDAP sources are verified; PO.DAAC/OB.DAAC/CMEMS downloads need the accounts
+- [ ] Plot one day of every source for the bbox (in the same script)
 - [ ] Measure the actual latency (satellite overpass → data available) for each product; record it in data-sources.md. Use it to pick the cron times.
 - [ ] Pick 4–6 **reference days** from the archive (summer–fall 2025: clear, marine-layer, strong-break days). They are the test set for Phase 3, because live summer data won't exist until mid-2027.
 - **Done when:** a notebook renders SST (VIIRS, GOES-18, MUR), chlorophyll, HF radar, and sea-surface height for the same day and bbox.
@@ -37,7 +39,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 ### Phase 1 — First working pipeline
 - [ ] `fetch` module: subset ERDDAP griddap requests to the bbox, netCDF → xarray
 - [ ] Common grids from `config.yaml`: an analysis grid in lon/lat, and a display grid with rows evenly spaced in Web Mercator (ADR-010). Include a land mask.
-- [ ] Single-product outputs: latest VIIRS L3 SST, latest gap-filled chlorophyll
+- [ ] Single-product outputs: latest GOES-18 L3C SST (ERDDAP `goes_west`), latest gap-filled chlorophyll (CMEMS, ADR-012)
 - [ ] Write each scalar layer as a value grid (int16 + JSON header, gzip). The app colors it and reads tapped values from it (ADR-007, ADR-010).
 - [ ] Upload to R2 under versioned keys; write `manifest.json` last
 - [ ] `pipeline.yml` GitHub Actions workflow on cron, with a manual trigger (`workflow_dispatch`); the CLI accepts `--at <ts>` so archived dates can be re-run
@@ -52,7 +54,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - **Done when:** the latest SST and chlorophyll can be read on a phone at tunatemp.com.
 
 ### Phase 3 — Cloud-free compositing and temperature breaks (the core value)
-- [ ] Add GOES-18 hourly SST (ACSPO L3C; see data-sources) plus every VIIRS pass (NPP, N20, N21)
+- [ ] Composite every GOES-18 hour plus every VIIRS L3U pass from NOAA-20 and NOAA-21 (S-NPP ended 2026-11-02), with `sses_bias` subtracted
 - [ ] Composite: for each pixel, take the most recent clear, quality-passing reading within N hours (default 24, plus 72-h variant). Record source and observation time per pixel.
 - [ ] Per-pixel "last clear" age layer → UI shading/hatching where data is stale
 - [ ] Fill gaps with a muted MUR background layer (visually distinct, never mixed into the fronts)
@@ -64,7 +66,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 ### Phase 4 — "Worth adding" layers
 - [ ] HF radar surface currents (hourly, ~6 km and 2 km): arrows/particles, with 25-h tidal-filtered option
 - [ ] Altimetry: sea-level anomaly + geostrophic currents (CMEMS L4 NRT); SWOT if a usable NRT product exists
-- [ ] Chlorophyll: combine raw VIIRS/OLCI/PACE passes with the gap-filled product; mark where the data is filled vs. observed
+- [ ] Chlorophyll: combine observed PACE/OLCI/VIIRS with the CMEMS gap-free product; mark where the data is filled vs. observed
 - [ ] Optional: chlorophyll fronts (the gradient of log₁₀ chlorophyll)
 
 ### Phase 5 — On the water
@@ -84,7 +86,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 |---|---|
 | Summer marine layer blocks infrared/ocean-color data for days | GOES hourly + 72-h composites + pixel age + HF radar/altimetry that see through cloud |
 | Composite seams and daytime skin warming look like temperature breaks | Seam-aware front detection; per-pass fronts; day/night handling; seam test cases (Phase 3) |
-| Dataset IDs/endpoints change or go away (e.g. MODIS-Aqua ending) | All sources in `data-sources.md` + config; a failure in one source never blocks the others |
+| Dataset IDs/endpoints change or go away (happened already: S-NPP ended 2026-11-02, taking DINEOF chlorophyll with it) | All sources in `data-sources.md` + config; a failure in one source never blocks the others |
 | ERDDAP slow/unavailable | Retry with backoff, timeouts, publish what succeeded, manifest marks missing layers |
 | GitHub cron delays / auto-disable | Worker-driven dispatch (Phase 6) |
 | Credentials expire quietly (dispatch PAT, Earthdata) | Expiry log in PROGRESS.md; staleness alerts (Phase 6) |

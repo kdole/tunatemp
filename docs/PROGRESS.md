@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-01_
+_Last updated: 2026-12-02_
 
 ## Done
 - Data landscape surveyed; architecture chosen (Actions → R2 → GitHub Pages). See DECISIONS ADR-001…009.
@@ -20,17 +20,24 @@ _Last updated: 2026-12-01_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- Phase 0 setup (Pages, R2, accounts).
+- **Phase 0.** Scaffold done (2026-12-02): `pipeline/` (uv, config.yaml with the region, ERDDAP client, CLI stub, 12 tests), `web/` (MapLibre map of the region, placeholder base map), `worker/` (dispatch stub, cron off), `ci.yml`, `pages.yml`.
+- Data-source checks (`pipeline/notebooks/phase0_sources.py`; results in data-sources.md):
+  - ✅ ERDDAP: GOES-18 ACSPO L3C (`goes_west`, 3.5 h behind), MUR (44 h), Geo-Polar Blended, OLCI S-3A/B chl (65 h), HF radar 6 km / 2 km.
+  - 🔎 Found in catalogues, download untested (needs accounts): VIIRS L3U N20/N21 (PO.DAAC), PACE BGC NRT (OB.DAAC), CMEMS gap-free chl + sea level.
+  - ❌ **S-NPP ended 2026-11-02.** The DINEOF gap-filled chlorophyll stopped with it → CMEMS gap-free chl instead (ADR-012). NOAA-20 chl stalled since 2026-11-17. L3S-LEO broken on ERDDAP.
 
 ## Next
-1. Scaffold `pipeline/` (uv), `web/` (Vite), `worker/` (wrangler), `ci.yml`
-2. GitHub Pages + custom domain (checklist below)
-3. Cloudflare: create R2 bucket `tunatemp-data`, custom domain `data.tunatemp.com`, CORS, API token
-4. Earthdata + Copernicus Marine accounts → GitHub secrets
-5. Phase 0 notebook: confirm every ⚠️ entry in data-sources.md for the region; pick reference days
+1. **You:** Settings → Pages → Source: GitHub Actions, then set the custom domain (`pages.yml` fails until Pages is enabled)
+2. **You:** create NASA Earthdata and Copernicus Marine accounts; put the credentials in a local `.env` (gitignored) and in GitHub repo secrets
+3. With credentials: verify the 🔎 sources (download a bbox subset of each) and add them to the check script
+4. Add plots to `phase0_sources.py`; sample latency at several times of day → choose cron times
+5. Pick 4–6 reference days (summer–fall 2025) from the `goes_west` archive (back to 2022-06)
+6. Cloudflare: R2 bucket `tunatemp-data`, custom domain `data.tunatemp.com`, CORS, API token
+7. Then Phase 1 (fetch → grids → R2 → manifest)
 
 ## Open questions
 - Display range for SST color scale by season?
+- Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
 - Is this personal-only, or a possible product? (affects ADR-003)
 - ~~Public or private repo?~~ → Public (unlimited free Actions minutes; Pages works without Pro). Everything committed, including docs, is visible.
 

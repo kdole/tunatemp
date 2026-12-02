@@ -4,10 +4,10 @@
 
 ```
  Cloudflare Worker (cron, every 3h)        ┌──────────── data sources ────────────┐
-        │ POST workflow_dispatch           │ NOAA CoastWatch ERDDAP (SST, chl, HFR)│
-        ▼                                  │ PO.DAAC / CoastWatch (ACSPO GOES-18)  │
+        │ POST workflow_dispatch           │ CoastWatch ERDDAP (GOES SST, MUR, HFR)│
+        ▼                                  │ PO.DAAC (VIIRS L3U, N20/N21)          │
  GitHub Actions: pipeline.yml  ───fetch───▶│ NASA OB.DAAC / earthaccess (PACE)     │
-   (ubuntu runner, uv, Python)             │ Copernicus Marine (altimetry)         │
+   (ubuntu runner, uv, Python)             │ Copernicus Marine (chl L4, altimetry) │
         │                                  └───────────────────────────────────────┘
         │ fetch → regrid → composite → fronts → render → upload
         ▼
@@ -53,7 +53,7 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
    - *Analysis grid* (lon/lat) at the SST sources' native resolution (0.02° for ACSPO L3U/L3C). Compositing and front detection run here. Don't upsample before computing gradients: nearest-neighbour blocks create fake edges.
    - *Display grid*: same bbox, ~0.01° columns, **rows evenly spaced in Web Mercator y** (ADR-010), so the client can draw it as a MapLibre image without misplacing anything. Over 36.2–40.35° N, a plain lon/lat image would be off by up to ~3 km in the middle rows.
    - Nearest-neighbour for SST passes; bilinear for coarse fields (altimetry, 9 km chlorophyll). A land mask (from MUR's mask or GSHHG) goes with the grid.
-3. **Quality filter** — use the provider's quality flags: ACSPO `quality_level == 5` for VIIRS/GOES GHRSST products; `DQF == 0` if the NESDIS AWS `ABI-L2-SSTF` product is ever used; ocean-color L2 flags if raw passes are used.
+3. **Quality filter** — use the provider's quality flags: ACSPO `quality_level == 5` for VIIRS/GOES GHRSST products, and subtract `sses_bias` to reduce inter-sensor seams; `DQF == 0` if the NESDIS AWS `ABI-L2-SSTF` product is ever used; ocean-color L2 flags if raw passes are used.
 4. **Composite** — per pixel: most recent passing value within window W (24h, 72h). Outputs `sst_c`, `sst_age_h`, `sst_source` (which sensor/pass). Day vs. night passes stay labelled (skin warming on calm afternoons).
 5. **Fronts** — on the composite only (never on MUR-filled areas), on the analysis grid: Gaussian smoothing with σ in km (config; normalized/masked convolution so land and cloud edges don't leak) → Sobel gradient → |∇T| in °C/km → threshold (config) → skeletonize → drop segments < min length → vectors. Gradients that cross a seam (a different `sst_source`, or an age jump > config) are suppressed. Isotherms via contouring at configured °F steps.
 6. **Render**

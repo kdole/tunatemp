@@ -1,68 +1,78 @@
 # Data sources
 
-**Status key:** ✅ verified (ID/URL confirmed working for our bbox) · ⚠️ to verify in Phase 0 · ❌ rejected
-Record measured latency (overpass → available) and quirks once observed.
+**Status key:** ✅ verified (ID confirmed, bbox subset downloaded) · 🔎 listed in a catalogue, download not yet tested (needs credentials) · ⚠️ to verify · ❌ rejected / ended
+**"Behind"** = how far the newest timestep lagged real time when checked (2026-12-02 ~05:30 UTC, one sample). It's not the true overpass-to-available latency yet; Phase 0 should sample it at several times of day.
+Re-run the checks: `cd pipeline && uv run python notebooks/phase0_sources.py [dataset_id ...]`.
 
 General notes
-- Prefer ERDDAP **griddap** subset requests: `https://<server>/erddap/griddap/<datasetID>.nc?<var>[(t0):(t1)][(lat0):(lat1)][(lon0):(lon1)]`.
-  Check each dataset's latitude ordering and whether it uses 0–360 or −180–180 longitude (some have `_Lon0360` variants).
+- Prefer ERDDAP **griddap** subset requests. `tunatemp.sources.erddap` reads each dataset's `/info/` metadata, so latitude direction and 0–360 longitude are handled automatically. Some −180..180 grids report a lon max slightly over 180 (e.g. 180.019), and the client allows for that.
 - Two CoastWatch ERDDAPs:
-  - Central: `https://coastwatch.noaa.gov/erddap/`
-  - West Coast Node (SWFSC ERD): `https://coastwatch.pfeg.noaa.gov/erddap/` — also mirrors IOOS HF radar and MUR.
-- Python: `xarray` + `netCDF4`/`h5netcdf`; `erddapy` is optional. PO.DAAC / OB.DAAC via `earthaccess` (Earthdata username/password; user tokens expire after 60 days).
-- GHRSST short names below are written as patterns. Look up the current version suffix in CMR (`earthaccess.search_datasets`) and record it here.
+  - Central: `https://coastwatch.noaa.gov/erddap/`. Gave intermittent **503s** on 2026-12-02 and is behind Drupal, so a bad request comes back as an HTML 404 page, not an ERDDAP error.
+  - West Coast Node (SWFSC ERD): `https://coastwatch.pfeg.noaa.gov/erddap/`. Some of its `nesdis…`/`noaacw…` datasets are just **302 redirects** to the central server, so they fail the same way.
+- PO.DAAC / OB.DAAC via `earthaccess` (Earthdata username/password; user tokens expire after 60 days). Catalogue lookups (CMR) need no login.
+- Copernicus Marine via the `copernicusmarine` toolbox (`describe` works without an account; downloads need one).
+- **S-NPP end of mission: 2026-11-02.** Every S-NPP-based product (VIIRS NPP SST, NPP chlorophyll, NPP+N20 DINEOF) has stopped.
 
 ---
 
 ## SST
 
-| Layer | Product | Access | Res | Latency | Status |
+| Layer | Product | Access | Res | Behind | Status |
 |---|---|---|---|---|---|
-| Hourly geostationary (preferred) | ACSPO GOES-18 ABI L3C hourly, GHRSST (`ABI_G18-STAR-L3C-v*`), `quality_level` flags — ADR-011 | PO.DAAC (`earthaccess`); check CoastWatch ERDDAP too | 0.02° | ~1–3 h? measure | ⚠️ |
-| Hourly geostationary (fallback) | NESDIS GOES-R `ABI-L2-SSTF` (full disk, **not ACSPO**; `DQF` flags, 0 = good) | `s3://noaa-goes18/ABI-L2-SSTF/YYYY/DDD/HH/` (anonymous, us-east-1) | ~2 km at nadir | ~1 h? | ⚠️ |
-| Polar, sharpest | VIIRS ACSPO L3U per-pass (10-min granules), NPP / N20 / N21 (`VIIRS_{NPP,N20,N21}-STAR-L3U-v*`) | PO.DAAC (`earthaccess`) or CoastWatch ERDDAP (search "ACSPO VIIRS L3U") | 0.02° (~2 km) for L3U; 750 m only in L2P swaths (we'd have to grid those ourselves; later) | hours | ⚠️ |
-| Polar, combined | ACSPO L3S-LEO (several satellites combined, separate day/night) | CoastWatch ERDDAP / PO.DAAC | 0.02° | ~0.5–1 day | ⚠️ |
-| Gap-free background | MUR SST v4.1 (L4), dataset `jplMURSST41` | West Coast ERDDAP | 0.01° nominal (heavily smoothed in gaps) | ~1 day | ⚠️ |
-| Alt. background | NOAA Geo-Polar Blended 5 km | CoastWatch ERDDAP | 0.05° | ~1 day | ⚠️ |
+| Hourly geostationary (**primary**, ADR-011) | ACSPO GOES-18 ABI L3C v2.90 (`ABI_G18-STAR-L3C-v2.90`). Variables: `sea_surface_temperature`, `quality_level`, `sses_bias`, `sst_dtime`, `sst_gradient_magnitude`, `sst_front_position`. Archive from 2022-06-07 | West Coast ERDDAP `goes_west` (lat descending, lon −180..180). Same data on PO.DAAC as `G18-ABI-L3C-ACSPO-v2.90` | 0.02° | 3.5 h | ✅ |
+| Hourly geostationary (fallback) | NESDIS GOES-R `ABI-L2-SSTF` (full disk, **not ACSPO**; `DQF` flags, 0 = good) | `s3://noaa-goes18/ABI-L2-SSTF/YYYY/DDD/HH/` (anonymous, us-east-1) | ~2 km at nadir | ? | ⚠️ |
+| Polar, sharpest: NOAA-20 | ACSPO VIIRS L3U per-pass, 10-min granules: `VIIRS_N20-STAR-L3U-v2.80` | PO.DAAC (`earthaccess`) | 0.02° | ~1.2 h | 🔎 |
+| Polar, sharpest: NOAA-21 | ACSPO VIIRS L3U per-pass: `N21-VIIRS-L3U-ACSPO-v2.80` (**different naming** from N20) | PO.DAAC (`earthaccess`) | 0.02° | ~2 h | 🔎 |
+| Polar: S-NPP | `VIIRS_NPP-STAR-L3U-v2.80`: last granule 2026-11-02 | — | — | ended | ❌ |
+| Polar, combined | ACSPO L3S-LEO daily NRT (`noaacwLEOACSPOSSTL3SnrtCDaily`) | West Coast ERDDAP → redirects to central, which returns 404 | 0.02° | ~4 days (newest 2026-11-28) | ❌ (broken + slow) |
+| Gap-free background | MUR SST v4.1 (L4), `jplMURSST41` (lat ascending, lon −180..180) | West Coast ERDDAP | 0.01° nominal (heavily smoothed in gaps) | 44 h | ✅ |
+| Alt. background | NOAA Geo-Polar Blended Day+Night 5 km, `noaacwBLENDEDsstDNDaily` | Central ERDDAP (WC `nesdisBLENDEDsstDNDaily` redirects there) | 0.05° | 42 h | ✅ |
 
 Notes
 - Quality: keep `quality_level == 5` (ACSPO). The cloud mask is conservative near sharp fronts.
-- Expected overpasses for central CA (check against data): VIIRS ascending ~13:30 local, descending ~01:30 local, for each of NPP/N20/N21 (spaced ~25–50 min apart). Cron times should follow the measured arrival times, not a fixed 3 h step.
-- Inter-sensor bias (GOES vs. VIIRS, often a few tenths of a °C) and day/night skin effects make **seams** in a per-pixel composite. Front detection must not treat them as breaks (ARCHITECTURE §Pipeline step 5).
+- **`sses_bias`**: ACSPO's per-pixel bias estimate. Subtracting it before compositing should shrink GOES↔VIIRS seams. Test this on the reference days.
+- **`sst_front_position` / `sst_gradient_magnitude`** (GOES L3C): NOAA's own front detection. Use it as a baseline to compare our detector with in Phase 3.
+- GOES-18 sample on 2026-12-02T02Z: 7% of the bbox clear (one hour, at night). That's typical for a single hour; it's why we composite.
+- Overpasses (check against data): VIIRS N20/N21 ascending ~13:30 local, descending ~01:30 local, ~50 min apart. Cron times should follow the measured arrival times, not a fixed 3 h step.
+- Inter-sensor bias and day/night skin effects make **seams** in a per-pixel composite. Front detection must not treat them as breaks (ARCHITECTURE §Pipeline step 5).
 - Infrared measures the skin temperature: calm sunny afternoons read warm. Consider a day/night toggle, or favouring night-time passes for front detection.
 - Microwave SST (AMSR2/GMI) ❌ — ~25 km, contaminated by land within ~50–75 km of shore.
 
 ## Chlorophyll
 
-| Layer | Product / dataset ID | Server | Res | Latency | Status |
+| Layer | Product / dataset ID | Access | Res | Behind | Status |
 |---|---|---|---|---|---|
-| Gap-filled NRT | `noaacwNPPN20VIIRSDINEOFDaily`-family NRT variant "Chlorophyll (Gap-filled DINEOF), NOAA S-NPP NOAA-20, VIIRS, Near Real-Time, Global 9km" (confirm exact ID) | coastwatch.noaa.gov | 9 km | ~1 day | ⚠️ |
-| Gap-filled 2 km, multi-sensor | `noaacwNPPN20S3ASCIDINEOF2kmDaily` (VIIRS + Sentinel-3A OLCI, Science Quality) | coastwatch.noaa.gov | 2 km | **lags — "2018-recent"**; measure | ⚠️ |
-| Gap-filled 9 km, multi-sensor | `noaacwNPPN20S3ASCIDINEOFDaily` | coastwatch.noaa.gov | 9 km | measure | ⚠️ |
-| Observed, daily | `noaacwN20VIIRSchlaDaily` (NOAA-20 VIIRS NRT L3, 4 km) | coastwatch.noaa.gov | 4 km | ~1 day | ⚠️ |
-| Observed, regional high-res | VIIRS NRT 750 m sector products (`noaacwNPPVIIRSchlaSector??Daily`; find the sector covering CA) | coastwatch.noaa.gov / pfeg | 750 m | ~1 day | ⚠️ |
-| PACE OCI | `PACE_OCI_L3M_CHL_NRT` (L3 mapped, NRT) via `earthaccess` | NASA OB.DAAC (Earthdata login) | ~4 km L3m; L2 ~1 km | hours–1 day; calibration on fast (NRT) products is rough | ⚠️ |
-| Sentinel-3 OLCI | 300 m | EUMETSAT / Copernicus Marine | 300 m | ~1 day | ⚠️ later |
+| Gap-filled daily (**primary**, ADR-012) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`) | `copernicusmarine` (account) | 4 km (0.0417°) | newest day 2026-11-30 (~1.5 days) | 🔎 |
+| Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT` (daily mapped; chlor_a is in the BGC suite. There's no `…_L3M_CHL_NRT`). L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | L3M newest 2026-11-30; L2 ~3.5 h | 🔎 |
+| Observed: Sentinel-3A / 3B OLCI | `noaacwS3AOLCIchlaDaily`, `noaacwS3BOLCIchlaDaily` (lat descending; has an `altitude` dim) | Central ERDDAP | 4 km | 65 h | ✅ (0–0.4% clear on the sample day) |
+| Observed: NOAA-20 VIIRS | `noaacwN20VIIRSchlaDaily` (WC mirror `nesdisVHNnoaa20chlaDaily` redirects to central) | Central ERDDAP | 4 km (0.0375°) | **15 days** (newest 2026-11-17; stalled?) | ⚠️ watch |
+| Gap-filled DINEOF NRT (S-NPP + N20) | `noaacwNPPN20VIIRSDINEOFDaily` | Central ERDDAP | 9 km | ended 2026-11-03 (S-NPP) | ❌ |
+| Gap-filled DINEOF, science quality | `noaacwNPPN20VIIRSSCIDINEOFDaily` | Central ERDDAP | 9 km | "2018-recent", lags | ❌ for NRT; possible archive for reference days |
+| VIIRS 750 m sectors | `noaacwNPPVIIRSchlaSector??Daily`: S-NPP only | — | — | ended 2026-11-02 | ❌ |
+| OLCI 300 m | CMEMS `cmems_obs-oc_glo_bgc-plankton_nrt_l4-olci-300m_P1M` is **monthly**; a daily 300 m product is still to find | Copernicus Marine / EUMETSAT | 300 m | — | ⚠️ later |
 
 Notes
 - MODIS-Aqua ❌ (degraded since 2023, mission ending) — ADR-008.
 - Display on a log scale (e.g. 0.05–10 mg/m³). Values within ~5 km of shore are unreliable (murky coastal water).
-- Mark observed vs. gap-filled pixels clearly in the UI.
+- Mark observed vs. gap-filled pixels clearly in the UI (the CMEMS `flags` variable should say which pixels were interpolated; check).
 
 ## Surface currents — HF radar
 
-| Product | Access | Res | Cadence | Status |
+| Product | Access | Res | Behind | Status |
 |---|---|---|---|---|
-| IOOS HFRNet US West Coast, 6 km / 2 km hourly totals (u, v) | West Coast ERDDAP (search "HFRadar US West Coast") or HFRNet THREDDS at hfrnet-tds.ucsd.edu — check which endpoint is current and live | 6 km, 2 km | hourly | ⚠️ |
+| IOOS HFRNet US West Coast hourly totals (`water_u`, `water_v`), `ucsdHfrW6` | West Coast ERDDAP (lat ascending) | 6 km | 5.5 h | ✅ 41% of bbox covered |
+| Same, `ucsdHfrW2` | West Coast ERDDAP | 2 km | 3.5 h | ✅ 4% of bbox (nearshore only) |
+| Also `ucsdHfrW1`, `ucsdHfrW500` | West Coast ERDDAP | 1 km, 500 m | — | ⚠️ nearshore only, probably not useful offshore |
 
 Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides. Don't extrapolate outside the coverage.
 
 ## Altimetry (sea-surface height, eddies)
 
-| Product | Access | Res | Latency | Status |
+| Product | Access | Res | Behind | Status |
 |---|---|---|---|---|
-| CMEMS product `SEALEVEL_GLO_PHY_L4_NRT_008_046` — sea-level anomaly (SLA), absolute dynamic topography (ADT), geostrophic currents. Toolbox needs the *dataset* ID (e.g. `cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D`; confirm) | `copernicusmarine` Python toolbox (account) | 0.125° | ~1 day | ⚠️ |
+| CMEMS `SEALEVEL_GLO_PHY_L4_NRT_008_046`, dataset `cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D`: `adt`, `sla`, `ugos`/`vgos` (geostrophic currents), errors | `copernicusmarine` (account) | 0.125° | newest 2026-12-02 (recent days get revised) | 🔎 |
+| CMEMS demo L4 with SWOT, `cmems_obs-sl_glo_phy-ssh_nrt_demo-allsat-swos-l4-duacs-0.125deg_P1D-i` | `copernicusmarine` | 0.125° | ~3 days | ⚠️ later, compare with the standard product |
 | SWOT KaRIn L2/L3 swaths | PO.DAAC / AVISO | ~2 km in swath, sparse revisit | days | ⚠️ later, evaluate |
 
 ## Base map
-Options to evaluate in Phase 2: ESRI World Ocean Base (raster, check terms), OpenFreeMap / Protomaps (vector), NOAA ENC charts. Record choice in DECISIONS.
+Placeholder in the scaffold: OpenFreeMap `positron` style. Options to evaluate in Phase 2: ESRI World Ocean Base (raster, check terms), OpenFreeMap / Protomaps (vector), NOAA ENC charts. Record choice in DECISIONS.

@@ -45,8 +45,10 @@ class DatasetInfo:
 
     @property
     def lon360(self) -> bool:
+        # Some -180..180 grids overshoot slightly at cell edges (e.g. max 180.01875), so
+        # only call it 0..360 when the max is well past 180.
         lon = self.dim(LON_NAMES)
-        return bool(lon and lon.actual_range and lon.actual_range[1] > 180)
+        return bool(lon and lon.actual_range and lon.actual_range[1] > 190)
 
     @property
     def time_coverage_end(self) -> datetime | None:
