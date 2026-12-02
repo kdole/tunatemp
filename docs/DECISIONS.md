@@ -28,9 +28,10 @@ Append new entries; don't rewrite old ones — supersede them.
 **Context:** An R2 custom domain needs the zone on Cloudflare. A Worker and caching rules are also there.
 **Decision:** Point the registrar's nameservers to Cloudflare (registrar can stay where it is). GitHub Pages records are set to **DNS only** (grey cloud) so GitHub can issue its HTTPS certificate.
 **Consequences:** One DNS control plane. Proxying the apex through Cloudflare could be revisited later.
+**Note 2026-12-01:** tunatemp.com was registered through Cloudflare Registrar, so the zone is already on Cloudflare; no nameserver move needed.
 
 ## ADR-005 — Serve map layers as PMTiles from object storage
-**2026-12-01 · Accepted**
+**2026-12-01 · Superseded by ADR-010 for scalar layers** (vectors use GeoJSON; PMTiles stays an option for large vector layers or a base map)
 **Context:** We want map tiles without running a tile server.
 **Decision:** One PMTiles archive per layer per run; MapLibre reads it with HTTP range requests through the `pmtiles` JS protocol. Small vector layers can be plain GeoJSON.
 **Consequences:** No backend; an immutable run folder can be cached forever. Raster tiles are pre-colored, so reading values needs ADR-007.
@@ -42,7 +43,7 @@ Append new entries; don't rewrite old ones — supersede them.
 **Consequences:** Runs start on time; the inactivity shutoff only applies to scheduled workflows, so it no longer affects us. The PAT must be renewed when it expires — record the expiry date in PROGRESS.md.
 
 ## ADR-007 — Ship value grids alongside the colored tiles so the app can read values
-**2026-12-01 · Proposed**
+**2026-12-01 · Accepted** (as part of ADR-010; with the final region the grid is ~485×415 cells ≈ 400 KB raw)
 **Context:** Users want to tap and read °F / chlorophyll. Colored tiles don't keep the values.
 **Decision:** For each scalar layer, also write a compact int16 grid (scale/offset in a JSON header) for the whole bbox at grid resolution (~430×400 cells ≈ 350 KB raw, smaller gzipped).
 **Consequences:** Simple point lookup in the client; also makes client-side re-coloring possible later. Revisit if the region grows a lot.
@@ -58,13 +59,13 @@ Append new entries; don't rewrite old ones — supersede them.
 **Decision:** Pipeline and data files use °C, mg/m³, m/s. The UI converts. Front thresholds are configured in °C/km.
 
 ## ADR-010 — Send scalar layers as value grids colored in the browser, not raster PMTiles
-**2026-12-01 · Proposed** (if accepted, supersedes ADR-005 for scalar layers; vectors stay GeoJSON)
-**Context:** The region is ~430×400 cells at 0.01° (~1 km), which is about zoom 7. Raster PMTiles at z5–z11 would mostly be upsampled copies. They would also need a tiling toolchain (GDAL MBTiles → `pmtiles convert`, or rio-pmtiles), and colors baked into tiles can't follow a user-adjustable color scale. Service workers can't easily cache range requests for offline use. ADR-007 already ships a value grid for every scalar layer.
+**2026-12-01 · Accepted** (supersedes ADR-005 for scalar layers; vectors stay GeoJSON)
+**Context:** The region is ~430×400 cells at 0.01° (~485×415 with the final region) (~1 km), which is about zoom 7. Raster PMTiles at z5–z11 would mostly be upsampled copies. They would also need a tiling toolchain (GDAL MBTiles → `pmtiles convert`, or rio-pmtiles), and colors baked into tiles can't follow a user-adjustable color scale. Service workers can't easily cache range requests for offline use. ADR-007 already ships a value grid for every scalar layer.
 **Decision:** For each scalar layer, publish only the value grid (int16 + JSON header, gzip). Its rows are evenly spaced in Web Mercator y, so it lines up with the map. The client colors it into a canvas and shows it as a MapLibre image/canvas source. Tap-to-read uses the same file.
 **Consequences:** No raster tiling step; color scales can change in the client; offline means caching a few ~100–300 KB files. Pixels look blocky at high zoom (use linear resampling, or accept it: it's the real resolution). Revisit (PMTiles or COG) if the region grows past ~2000×2000 cells or several regions are added.
 
 ## ADR-011 — GOES-18 SST from ACSPO L3C (GHRSST), not the NESDIS ABI-L2-SSTF product on AWS
-**2026-12-01 · Proposed** (confirm in Phase 0)
+**2026-12-01 · Accepted** (confirm the dataset and its latency in Phase 0)
 **Context:** Two different GOES SST products exist. `ABI-L2-SSTF` on `s3://noaa-goes18` is the GOES-R ground-system product. It is a full-disk swath with `DQF` quality flags, so we'd have to subset and regrid it ourselves. NOAA STAR's ACSPO GOES-18 L3C is hourly, gridded at 0.02°, and uses GHRSST `quality_level`, the same convention as the VIIRS ACSPO L3U we composite with it.
 **Decision:** Use ACSPO GOES-18 L3C (PO.DAAC via `earthaccess`, or CoastWatch ERDDAP if it serves it with good latency). Keep AWS `ABI-L2-SSTF` as a fallback.
 **Consequences:** One quality convention and one family of algorithms across GOES and VIIRS, which means smaller bias seams in the composite. Needs Earthdata credentials (already needed for PACE). Check that GOES-18 is still GOES-West when we build this.

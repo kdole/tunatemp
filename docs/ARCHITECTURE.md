@@ -51,7 +51,7 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 1. **Fetch** — for each source, request only the bbox and a time window (e.g. `T-72h → T`). Cache raw subsets on the runner for the duration of the run only. Each source fails independently.
 2. **Regrid** — two grids, both from `config.yaml`:
    - *Analysis grid* (lon/lat) at the SST sources' native resolution (0.02° for ACSPO L3U/L3C). Compositing and front detection run here. Don't upsample before computing gradients: nearest-neighbour blocks create fake edges.
-   - *Display grid*: same bbox, ~0.01° columns, **rows evenly spaced in Web Mercator y** (ADR-010), so the client can draw it as a MapLibre image without misplacing anything. Over 35.5–39.5° N, a plain lon/lat image would be off by up to ~3 km in the middle rows.
+   - *Display grid*: same bbox, ~0.01° columns, **rows evenly spaced in Web Mercator y** (ADR-010), so the client can draw it as a MapLibre image without misplacing anything. Over 36.2–40.35° N, a plain lon/lat image would be off by up to ~3 km in the middle rows.
    - Nearest-neighbour for SST passes; bilinear for coarse fields (altimetry, 9 km chlorophyll). A land mask (from MUR's mask or GSHHG) goes with the grid.
 3. **Quality filter** — use the provider's quality flags: ACSPO `quality_level == 5` for VIIRS/GOES GHRSST products; `DQF == 0` if the NESDIS AWS `ABI-L2-SSTF` product is ever used; ocean-color L2 flags if raw passes are used.
 4. **Composite** — per pixel: most recent passing value within window W (24h, 72h). Outputs `sst_c`, `sst_age_h`, `sst_source` (which sensor/pass). Day vs. night passes stay labelled (skin warming on calm afternoons).
@@ -78,7 +78,7 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
 {
   "schema": 1,
   "generated": "2026-12-02T15:07:12Z",
-  "region": {"bbox": [-126.0, 35.5, -121.7, 39.5], "grid_deg": 0.01},
+  "region": {"bbox": [-126.55, 36.2, -121.7, 40.35], "grid_deg": 0.01},
   "runs": [
     {
       "t": "2026-12-02T15Z",

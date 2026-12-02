@@ -16,10 +16,12 @@ Updated several times a day for ~$0/month. Usable on the boat, including offline
 - User accounts, payments, sharing. (If this becomes a product, see ADR-003's caveat about GitHub Pages terms.)
 - Reprocessing raw swath data (L1/L2) ourselves. Use NOAA/NASA processed products.
 
-## Default region (assumption — confirm)
-Central California, Monterey Bay to Point Arena, offshore to 126° W:
-`lat 35.5 → 39.5, lon -126.0 → -121.7`. Lives in `pipeline/config.yaml`.
-126° W is ~165 nm off Pillar Point but only ~105 nm off Point Arena; widen to ~-127.0 if the northern end needs the same reach.
+## Default region (confirmed 2026-12-01)
+Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at the north end:
+`lat 36.2 → 40.35, lon -126.55 → -121.7`. Lives in `pipeline/config.yaml`.
+- West edge: 100 nm west of Punta Gorda (-124.35°) at 40.25° N is 2.18° of longitude → -126.53, rounded out to -126.55.
+- Because the box is a rectangle, it reaches farther offshore in the south (~193 nm off Pillar Point, ~225 nm off Point Sur). That costs almost nothing.
+- Grid size: ~485 × 415 cells at 0.01°.
 
 ## Phases & milestones
 
