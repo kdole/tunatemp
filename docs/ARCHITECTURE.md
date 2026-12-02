@@ -5,16 +5,16 @@
 ```
  Cloudflare Worker (cron, every 3h)        ┌──────────── data sources ────────────┐
         │ POST workflow_dispatch           │ NOAA CoastWatch ERDDAP (SST, chl, HFR)│
-        ▼                                  │ AWS s3://noaa-goes18 (ABI SST, anon)  │
+        ▼                                  │ PO.DAAC / CoastWatch (ACSPO GOES-18)  │
  GitHub Actions: pipeline.yml  ───fetch───▶│ NASA OB.DAAC / earthaccess (PACE)     │
    (ubuntu runner, uv, Python)             │ Copernicus Marine (altimetry)         │
         │                                  └───────────────────────────────────────┘
         │ fetch → regrid → composite → fronts → render → upload
         ▼
  Cloudflare R2 bucket  (public via https://data.tunatemp.com, CORS for tunatemp.com)
-        ▲  HTTP range requests (PMTiles) + JSON
+        ▲  whole-file GETs: value grids (gzip) + GeoJSON + JSON
         │
- GitHub Pages: https://tunatemp.com  (static Vite build: MapLibre + pmtiles, PWA)
+ GitHub Pages: https://tunatemp.com  (static Vite build: MapLibre, client-side coloring, PWA)
 ```
 
 ## Repo layout
@@ -28,10 +28,10 @@ tunatemp/
 │   ├── config.yaml            region bbox, grid res, composite windows, thresholds, color ramps
 │   ├── src/tunatemp/
 │   │   ├── sources/           one module per product: erddap.py, goes.py, pace.py, cmems.py, hfradar.py
-│   │   ├── grid.py            target grid + regridding
+│   │   ├── grid.py            analysis grid, Web-Mercator display grid, land mask, regridding
 │   │   ├── composite.py       best-recent-clear compositing + pixel age
 │   │   ├── fronts.py          gradient / edge detection, contours
-│   │   ├── render.py          colormaps → raster PMTiles; vectors → PMTiles/GeoJSON; value grids
+│   │   ├── render.py          value grids (int16 + header); vectors → GeoJSON
 │   │   ├── publish.py         R2 upload (boto3 S3 API), manifest write
 │   │   └── cli.py             `tunatemp run --at <ts> [--layers ...]`
 │   ├── notebooks/             Phase 0 exploration (outputs stripped)
@@ -49,27 +49,29 @@ tunatemp/
 Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 
 1. **Fetch** — for each source, request only the bbox and a time window (e.g. `T-72h → T`). Cache raw subsets on the runner for the duration of the run only. Each source fails independently.
-2. **Regrid** — everything goes onto the common grid from `config.yaml` (default 0.01°). Nearest-neighbour for SST passes (keeps fronts sharp); bilinear for coarse fields (MUR, altimetry).
-3. **Quality filter** — use the provider's quality flags (ACSPO `quality_level == 5` for VIIRS/GOES; ocean-color L2 flags if raw passes are used).
-4. **Composite** — per pixel: most recent passing value within window W (24h, 72h). Outputs `sst_c`, `sst_age_h`, `sst_source` (which sensor).
-5. **Fronts** — on the composite only (never on MUR-filled areas): Gaussian σ≈1.5 px → Sobel gradient → |∇T| in °C/km → threshold (config) → skeletonize → drop segments < min length → vectors. Isotherms via contouring at configured °F steps.
+2. **Regrid** — two grids, both from `config.yaml`:
+   - *Analysis grid* (lon/lat) at the SST sources' native resolution (0.02° for ACSPO L3U/L3C). Compositing and front detection run here. Don't upsample before computing gradients: nearest-neighbour blocks create fake edges.
+   - *Display grid*: same bbox, ~0.01° columns, **rows evenly spaced in Web Mercator y** (ADR-010), so the client can draw it as a MapLibre image without misplacing anything. Over 35.5–39.5° N, a plain lon/lat image would be off by up to ~3 km in the middle rows.
+   - Nearest-neighbour for SST passes; bilinear for coarse fields (altimetry, 9 km chlorophyll). A land mask (from MUR's mask or GSHHG) goes with the grid.
+3. **Quality filter** — use the provider's quality flags: ACSPO `quality_level == 5` for VIIRS/GOES GHRSST products; `DQF == 0` if the NESDIS AWS `ABI-L2-SSTF` product is ever used; ocean-color L2 flags if raw passes are used.
+4. **Composite** — per pixel: most recent passing value within window W (24h, 72h). Outputs `sst_c`, `sst_age_h`, `sst_source` (which sensor/pass). Day vs. night passes stay labelled (skin warming on calm afternoons).
+5. **Fronts** — on the composite only (never on MUR-filled areas), on the analysis grid: Gaussian smoothing with σ in km (config; normalized/masked convolution so land and cloud edges don't leak) → Sobel gradient → |∇T| in °C/km → threshold (config) → skeletonize → drop segments < min length → vectors. Gradients that cross a seam (a different `sst_source`, or an age jump > config) are suppressed. Isotherms via contouring at configured °F steps.
 6. **Render**
-   - Raster layers → color-mapped RGBA → raster PMTiles (z5–z11).
-   - Vector layers (fronts, isotherms, currents) → GeoJSON → vector PMTiles (tippecanoe) or plain GeoJSON if small.
-   - **Value grids** for tap-to-read: int16 scaled binary + JSON header (ADR-007).
+   - **Value grids** for every scalar layer, on the display grid: int16 scaled binary + JSON header (scale, offset, nodata, bbox, mercator row edges), stored gzip-encoded (ADR-007, ADR-010). The client colors them and reads tapped values from the same file.
+   - Vector layers (fronts, isotherms, currents) → GeoJSON (small for one region). Vector PMTiles/tippecanoe only if a layer gets too big.
 7. **Publish** — upload to `runs/<T>/...`, then overwrite `manifest.json` (last, atomically) so clients never see a half-finished run.
 
 ### R2 key layout
 ```
 manifest.json                         # small, short cache TTL (60s)
 runs/2026-12-02T15Z/
-  sst_24h.pmtiles   sst_24h_age.pmtiles   sst_72h.pmtiles
-  sst_24h.grid.bin  sst_24h.grid.json
-  fronts_24h.geojson   isotherms_24h.pmtiles
-  chl_gapfilled.pmtiles  chl_obs.pmtiles  chl.grid.bin ...
-  currents_hfr.json   ssh.pmtiles   mur_bg.pmtiles
+  sst_24h.grid.bin  sst_24h.grid.json      # .bin uploaded with Content-Encoding: gzip
+  sst_24h_age.grid.bin  sst_24h_source.grid.bin  sst_72h.grid.bin ...
+  fronts_24h.geojson   isotherms_24h.geojson
+  chl_gapfilled.grid.bin  chl_obs.grid.bin ...
+  currents_hfr.json   ssh.grid.bin   mur_bg.grid.bin
 ```
-Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `runs/` objects after 30 days.
+Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 
 ### Manifest (sketch)
 ```json
@@ -81,7 +83,7 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
     {
       "t": "2026-12-02T15Z",
       "layers": {
-        "sst_24h": {"url": "runs/2026-12-02T15Z/sst_24h.pmtiles", "units": "degC",
+        "sst_24h": {"url": "runs/2026-12-02T15Z/sst_24h.grid.bin", "units": "degC",
                      "range": [11.0, 18.5], "clear_frac": 0.62,
                      "sources": ["goes18", "viirs_n20", "viirs_n21"]},
         "chl_gapfilled": {"url": "...", "data_date": "2026-12-01", "status": "ok"},
@@ -93,11 +95,11 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
 ```
 
 ## Frontend
-- MapLibre GL JS + `pmtiles` protocol, plain TypeScript, Vite build.
+- MapLibre GL JS, plain TypeScript, Vite build. (`pmtiles` only if the base map uses it.)
 - Loads `manifest.json` → builds the layer list; time picker over `runs[]`.
-- Tap → fetches the value grid (cached) → shows the °F reading, the data age and the source.
-- Color scale fitted to the region; the user can move the min/max stops (re-colors in the client for the value-grid layers if feasible, else picks pre-rendered ranges).
-- Installable web app: a service worker caches the app shell + latest run tiles within the bbox for offline use on the boat.
+- Scalar layers: fetch the value grid → color it into a canvas with the current color ramp → MapLibre `image`/`canvas` source over the bbox. Moving the min/max stops just re-colors it.
+- Tap → look up the same grid → shows the °F reading, the data age and the source.
+- Installable web app: a service worker caches the app shell + the latest run's files (whole files, so the Cache API works offline without range-request handling).
 - No backend. No cookies. No analytics initially.
 
 ## Scheduling
@@ -109,9 +111,11 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
 | Name | Use |
 |---|---|
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | upload via S3 API |
-| `EARTHDATA_TOKEN` (or `EARTHDATA_USERNAME`/`EARTHDATA_PASSWORD`) | PACE / NASA data |
+| `EARTHDATA_USERNAME`, `EARTHDATA_PASSWORD` | PACE / PO.DAAC via `earthaccess` (Earthdata user tokens expire after 60 days, so use username/password) |
 | `COPERNICUSMARINE_SERVICE_USERNAME`, `COPERNICUSMARINE_SERVICE_PASSWORD` | altimetry |
 Worker secret: `GITHUB_DISPATCH_TOKEN`.
+
+CORS on `data.tunatemp.com`: GET/HEAD from tunatemp.com + localhost dev origins. If anything is ever read with range requests (PMTiles), also allow the `Range` request header and expose `Content-Range`, `Content-Length`, `ETag`.
 
 ## Failure handling
 - Every source is wrapped: timeout, 3 retries with backoff, then marked `missing` in the manifest.

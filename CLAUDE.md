@@ -9,8 +9,8 @@ Served at https://tunatemp.com. Single developer (Krishna), personal use first.
 - Data product details (dataset IDs, URLs, latency, quirks) live in `docs/data-sources.md` — update it when you verify or change something.
 
 ## Layout
-- `pipeline/` — Python data pipeline (fetch → composite → fronts → tiles → upload to R2)
-- `web/` — static frontend (Vite + TypeScript + MapLibre GL + pmtiles), deployed to GitHub Pages
+- `pipeline/` — Python data pipeline (fetch → regrid → composite → fronts → value grids/GeoJSON → upload to R2)
+- `web/` — static frontend (Vite + TypeScript + MapLibre GL; scalar layers colored client-side, ADR-010), deployed to GitHub Pages
 - `worker/` — Cloudflare Worker: cron that dispatches the pipeline workflow
 - `.github/workflows/` — `pipeline.yml` (scheduled processing), `pages.yml` (frontend deploy)
 - `docs/` — PLAN, ARCHITECTURE, DECISIONS, data-sources, PROGRESS

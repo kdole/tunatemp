@@ -9,51 +9,55 @@ A fast, phone-friendly map that shows, for a chosen stretch of the West Coast:
 
 Updated several times a day for ~$0/month. Usable on the boat, including offline once it has loaded.
 
+**Target:** Phases 0–3 usable before the 2027 central-California albacore season (≈ July 2027). Phases 4–5 are nice-to-haves for that season.
+
 ## Non-goals (for now)
 - Coverage of every coast. Start with one region and make the region configurable.
 - User accounts, payments, sharing. (If this becomes a product, see ADR-003's caveat about GitHub Pages terms.)
 - Reprocessing raw swath data (L1/L2) ourselves. Use NOAA/NASA processed products.
 
 ## Default region (assumption — confirm)
-Central California, Monterey Bay to Point Arena, ~150 nm offshore:
+Central California, Monterey Bay to Point Arena, offshore to 126° W:
 `lat 35.5 → 39.5, lon -126.0 → -121.7`. Lives in `pipeline/config.yaml`.
+126° W is ~165 nm off Pillar Point but only ~105 nm off Point Arena; widen to ~-127.0 if the northern end needs the same reach.
 
 ## Phases & milestones
 
 ### Phase 0 — Setup and checking the data (≈1 week of evenings)
-- [ ] GitHub repo, Pages, domain, Cloudflare DNS, R2 bucket, secrets (see README checklist / PROGRESS)
+- [ ] GitHub Pages, domain, Cloudflare DNS, R2 bucket, secrets (see the setup checklist in PROGRESS.md)
 - [ ] Accounts: NASA Earthdata, Copernicus Marine
-- [ ] Monorepo skeleton: `pipeline/` (uv project), `web/` (Vite), `worker/` (wrangler)
+- [ ] Monorepo skeleton: `pipeline/` (uv project), `web/` (Vite), `worker/` (wrangler), `ci.yml`
 - [ ] **Confirm every dataset ID and URL in `docs/data-sources.md`** with a notebook that pulls one day for the bbox and plots it
-- [ ] Measure the actual latency (satellite overpass → data available) for each product; record it in data-sources.md
+- [ ] Measure the actual latency (satellite overpass → data available) for each product; record it in data-sources.md. Use it to pick the cron times.
+- [ ] Pick 4–6 **reference days** from the archive (summer–fall 2025: clear, marine-layer, strong-break days). They are the test set for Phase 3, because live summer data won't exist until mid-2027.
 - **Done when:** a notebook renders SST (VIIRS, GOES-18, MUR), chlorophyll, HF radar, and sea-surface height for the same day and bbox.
 
 ### Phase 1 — First working pipeline
 - [ ] `fetch` module: subset ERDDAP griddap requests to the bbox, netCDF → xarray
-- [ ] Put everything on a common grid (≈0.01°, ~1 km) for the region
+- [ ] Common grids from `config.yaml`: an analysis grid in lon/lat, and a display grid with rows evenly spaced in Web Mercator (ADR-010). Include a land mask.
 - [ ] Single-product outputs: latest VIIRS L3 SST, latest gap-filled chlorophyll
-- [ ] Color-map → raster PMTiles; also write a value grid so the app can show the reading at a tapped point (ADR-007)
+- [ ] Write each scalar layer as a value grid (int16 + JSON header, gzip). The app colors it and reads tapped values from it (ADR-007, ADR-010).
 - [ ] Upload to R2 under versioned keys; write `manifest.json` last
-- [ ] `pipeline.yml` GitHub Actions workflow running on cron, with a manual trigger (`workflow_dispatch`)
-- **Done when:** a scheduled run publishes tiles + manifest to `data.tunatemp.com`.
+- [ ] `pipeline.yml` GitHub Actions workflow on cron, with a manual trigger (`workflow_dispatch`); the CLI accepts `--at <ts>` so archived dates can be re-run
+- **Done when:** a scheduled run publishes grids + manifest to `data.tunatemp.com`.
 
 ### Phase 2 — First working frontend
-- [ ] Vite + MapLibre + pmtiles protocol; base map (free vector or ESRI ocean tiles; record the choice in DECISIONS)
-- [ ] Loads the manifest; layer toggles (SST, chl); time picker for available timestamps
+- [ ] Vite + MapLibre; base map (free vector or ESRI ocean tiles; record the choice in DECISIONS)
+- [ ] Load the manifest; color value grids in the client (canvas → MapLibre image source); layer toggles (SST, chl); time picker for available timestamps
 - [ ] Tap → temperature in °F and chlorophyll at that point; show the age of the data
-- [ ] Color scale fitted to the region (e.g. 52–66 °F), adjustable by the user
+- [ ] Color scale fitted to the region (e.g. 52–66 °F), adjustable by the user (re-colored in the client)
 - [ ] `pages.yml` deploy; custom domain tunatemp.com with HTTPS
 - **Done when:** the latest SST and chlorophyll can be read on a phone at tunatemp.com.
 
 ### Phase 3 — Cloud-free compositing and temperature breaks (the core value)
-- [ ] Add GOES-18 hourly SST (AWS `noaa-goes18`) plus every VIIRS pass (NPP, N20, N21)
-- [ ] Composite: for each pixel, take the most recent clear, quality-passing reading within N hours (default 24, plus 72-h variant)
+- [ ] Add GOES-18 hourly SST (ACSPO L3C; see data-sources) plus every VIIRS pass (NPP, N20, N21)
+- [ ] Composite: for each pixel, take the most recent clear, quality-passing reading within N hours (default 24, plus 72-h variant). Record source and observation time per pixel.
 - [ ] Per-pixel "last clear" age layer → UI shading/hatching where data is stale
 - [ ] Fill gaps with a muted MUR background layer (visually distinct, never mixed into the fronts)
-- [ ] Front detection: Gaussian smooth → gradient magnitude (°C/km) → threshold + minimum length; Cayula–Cornillon as a later improvement
-- [ ] Isotherm contours every 0.5 °F (configurable) and the detected breaks, as vector PMTiles/GeoJSON
-- [ ] Unit tests: synthetic fronts, cloud masks, edge cases at the coastline
-- **Done when:** breaks show consistently on real summer marine-layer days with ≥ 50% cloud.
+- [ ] Front detection **at the source's native resolution** (0.02°), smoothing σ set in km: gradient magnitude (°C/km) → threshold + minimum length. Suppress gradients across composite seams (a change of source or time) so the patchwork doesn't show up as fake breaks. Also try detecting fronts on each pass and merging the results. Cayula–Cornillon as a later improvement.
+- [ ] Isotherm contours every 0.5 °F (configurable) and the detected breaks, as GeoJSON
+- [ ] Unit tests: synthetic fronts, cloud masks, sensor-bias seams (must *not* produce a front), edge cases at the coastline
+- **Done when:** on the Phase 0 summer reference days with ≥ 50% cloud, breaks match what's visible in individual clear passes, and composite seams don't make fake breaks.
 
 ### Phase 4 — "Worth adding" layers
 - [ ] HF radar surface currents (hourly, ~6 km and 2 km): arrows/particles, with 25-h tidal-filtered option
@@ -62,7 +66,7 @@ Central California, Monterey Bay to Point Arena, ~150 nm offshore:
 - [ ] Optional: chlorophyll fronts (the gradient of log₁₀ chlorophyll)
 
 ### Phase 5 — On the water
-- [ ] Installable web app (PWA): cache the app + the latest data for the bbox, so it works offline
+- [ ] Installable web app (PWA): cache the app + the latest run's files (whole files, no range requests) so it works offline
 - [ ] GPS position, distance/bearing from the harbor (Pillar Point default)
 - [ ] Drop waypoints, export GPX for the chartplotter
 - [ ] Brightness/contrast mode for direct sun
@@ -70,14 +74,17 @@ Central California, Monterey Bay to Point Arena, ~150 nm offshore:
 ### Phase 6 — Hardening
 - [ ] Cloudflare Worker cron → `workflow_dispatch` (exact timing, avoids the 60-day inactivity shutoff)
 - [ ] Notifications when runs fail or data goes stale (manifest older than X hours)
-- [ ] R2 lifecycle rule (30-day retention); keep a small archive of daily composites if wanted
+- [ ] R2 lifecycle rule (30-day retention), with manifest `runs[]` pruned to the same window; keep a small archive of daily composites if wanted
 - [ ] Cost/usage check in PROGRESS.md
 
 ## Risks
 | Risk | Mitigation |
 |---|---|
 | Summer marine layer blocks infrared/ocean-color data for days | GOES hourly + 72-h composites + pixel age + HF radar/altimetry that see through cloud |
+| Composite seams and daytime skin warming look like temperature breaks | Seam-aware front detection; per-pass fronts; day/night handling; seam test cases (Phase 3) |
 | Dataset IDs/endpoints change or go away (e.g. MODIS-Aqua ending) | All sources in `data-sources.md` + config; a failure in one source never blocks the others |
 | ERDDAP slow/unavailable | Retry with backoff, timeouts, publish what succeeded, manifest marks missing layers |
 | GitHub cron delays / auto-disable | Worker-driven dispatch (Phase 6) |
+| Credentials expire quietly (dispatch PAT, Earthdata) | Expiry log in PROGRESS.md; staleness alerts (Phase 6) |
+| Can't test against real summer conditions until mid-2027 | Archived reference days (Phase 0); `--at` re-runs |
 | Commercialization later conflicts with GitHub Pages terms | Frontend is plain static files; move to Cloudflare Pages in an hour |
