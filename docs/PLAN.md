@@ -26,15 +26,14 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 ## Phases & milestones
 
 ### Phase 0 — Setup and checking the data (≈1 week of evenings)
-- [ ] GitHub Pages, domain, Cloudflare DNS, R2 bucket, secrets (see the setup checklist in PROGRESS.md)
-- [ ] Accounts: NASA Earthdata, Copernicus Marine
-- [ ] Monorepo skeleton: `pipeline/` (uv project), `web/` (Vite), `worker/` (wrangler), `ci.yml`
-- [x] Scaffold checks (2026-12-02): CI, `pipeline/` tests, `web/` builds
-- [~] **Confirm every dataset ID and URL in `docs/data-sources.md`** (`pipeline/notebooks/phase0_sources.py`, ADR-013). ERDDAP sources are verified; PO.DAAC/OB.DAAC/CMEMS downloads need the accounts
-- [ ] Plot one day of every source for the bbox (in the same script)
-- [ ] Measure the actual latency (satellite overpass → data available) for each product; record it in data-sources.md. Use it to pick the cron times.
-- [ ] Pick 4–6 **reference days** from the archive (summer–fall 2025: clear, marine-layer, strong-break days). They are the test set for Phase 3, because live summer data won't exist until mid-2027.
-- **Done when:** a notebook renders SST (VIIRS, GOES-18, MUR), chlorophyll, HF radar, and sea-surface height for the same day and bbox.
+- [x] GitHub Pages, domain, Cloudflare DNS, R2 bucket, secrets (see the setup checklist in PROGRESS.md)
+- [x] Accounts: NASA Earthdata, Copernicus Marine
+- [x] Monorepo skeleton: `pipeline/` (uv project), `web/` (Vite), `worker/` (wrangler), `ci.yml` (+ browser smoke test)
+- [x] **Confirm every dataset ID and URL in `docs/data-sources.md`** (`notebooks/phase0_sources.py`, `phase0_auth_sources.py`; ADR-013)
+- [x] Plot the latest of every source for the bbox (`notebooks/phase0_plots.py`)
+- [x] Measure latency for NASA-catalogued products (`notebooks/phase0_latency.py`) → run hourly (ADR-014). ERDDAP/CMEMS latency gets logged by Phase 1 runs
+- [x] Pick **reference days** from the archive → `pipeline/reference_days.yaml` (6 days + 2 alternates; `notebooks/phase0_reference_days.py`). They are the test set for Phase 3, because live summer data won't exist until mid-2027.
+- **Done when:** a notebook renders SST (VIIRS, GOES-18, MUR), chlorophyll, HF radar, and sea-surface height for the same day and bbox. ✅ 2026-12-03 (`phase0_plots.py`)
 
 ### Phase 1 — First working pipeline
 - [ ] `fetch` module: subset ERDDAP griddap requests to the bbox, netCDF → xarray

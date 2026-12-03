@@ -1,7 +1,17 @@
 # Data sources
 
 **Status key:** ✅ verified (ID confirmed, bbox subset downloaded) · 🔎 listed in a catalogue, download not yet tested (needs credentials) · ⚠️ to verify · ❌ rejected / ended
-**"Behind"** = how far the newest timestep lagged real time when checked (2026-12-02 ~05:30 UTC, one sample). It's not the true overpass-to-available latency yet; Phase 0 should sample it at several times of day.
+**"Behind"** = how far the newest timestep lagged real time when checked (2026-12-02 ~05:30 UTC, one sample).
+**Measured latency** (NASA-catalogued sources, granules over our bbox, 7 days to 2026-12-03; `notebooks/phase0_latency.py`; latency = catalogue insert time − observation end):
+
+| Source | Median | p90 | Observation hours (UTC) over the bbox |
+|---|---|---|---|
+| VIIRS N20 L3U | 1.3 h | 2.3 h | 08–13 (night pass), 18–23 (day pass) |
+| VIIRS N21 L3U | 1.3 h | 2.1 h | same, ~50 min apart from N20 |
+| GOES-18 L3C (PO.DAAC) | 3.0 h | 3.0 h | every hour; ERDDAP `goes_west` matched (~3–3.5 h) |
+| PACE L3M daily | 13.9 h after the day ends | 16.4 h | day D available ~14–17 UTC on D+1 |
+
+ERDDAP and Copernicus Marine don't publish arrival times. Phase 1 runs log each source's newest timestamp, which gives those latencies over time.
 Re-run the checks: `cd pipeline && uv run python notebooks/phase0_sources.py [dataset_id ...]` (ERDDAP) and `uv run --env-file .env python notebooks/phase0_auth_sources.py [nasa] [cmems]` (needs accounts; checked 2026-12-03 ~05 UTC).
 
 General notes
@@ -32,7 +42,11 @@ Notes
 - Quality: keep `quality_level == 5` (ACSPO). The cloud mask is conservative near sharp fronts.
 - **`sses_bias`**: ACSPO's per-pixel bias estimate. Subtracting it before compositing should shrink GOES↔VIIRS seams. Test this on the reference days.
 - **`sst_front_position` / `sst_gradient_magnitude`** (GOES L3C): NOAA's own front detection. Use it as a baseline to compare our detector with in Phase 3.
-- GOES-18 sample on 2026-12-02T02Z: 7% of the bbox clear (one hour, at night). That's typical for a single hour; it's why we composite.
+- GOES-18 sample on 2026-12-02T02Z: 7% of the bbox clear (one hour, at night). That's typical for a single hour; it's why we composite. A 24 h latest-clear composite on 2026-12-03 reached 51%.
+- `goes_west` stores SST **only** where `quality_level == 5`, so the quality variable needn't be downloaded from it.
+- **Summer 2025 cloud** (GOES-18, share of open sea with ≥1 clear sample per UTC day, median by month): Jun 50%, **Jul 16%**, Aug 53%, Sep 81%, Oct 93%.
+- **Late-summer offshore SST exceeds 19 °C (66 °F)**, so the default 52–66 °F display range saturates. See the open question on seasonal ranges.
+- **Inland water:** MUR's `mask` codes lakes as 5 (open_sea + open_lake bits) but codes **SF Bay as 1 (open sea)** because it's connected to the ocean. `config.yaml` `region.exclude_water` removes SF Bay and the Delta from statistics and front detection (`tunatemp.geo.excluded_water`).
 - Overpasses (check against data): VIIRS N20/N21 ascending ~13:30 local, descending ~01:30 local, ~50 min apart. Cron times should follow the measured arrival times, not a fixed 3 h step.
 - Inter-sensor bias and day/night skin effects make **seams** in a per-pixel composite. Front detection must not treat them as breaks (ARCHITECTURE §Pipeline step 5).
 - Infrared measures the skin temperature: calm sunny afternoons read warm. Consider a day/night toggle, or favouring night-time passes for front detection.
@@ -43,7 +57,7 @@ Notes
 | Layer | Product / dataset ID | Access | Res | Behind | Status |
 |---|---|---|---|---|---|
 | Gap-filled daily (**primary**, ADR-012) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`: bit 1 = LAND, bit 2 = INTERPOLATED, so observed vs. filled comes for free) | `copernicusmarine.open_dataset` (lazy, bbox subset) | 4 km (0.0417°), 99×116 over the bbox | day D available ~D+2 05 UTC | ✅ |
-| Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT`, daily 4 km granule `PACE_OCI.YYYYMMDD.L3m.DAY.BGC.V3_2.4km.NRT.nc`, var `chlor_a` (chlor_a is in the BGC suite; there's no `…_L3M_CHL_NRT`). Global file, read lazily with `earthaccess.open` + h5netcdf. L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | day D available ~D+2 | ✅ L3M (6.5% clear on 2026-12-01); L2 🔎 |
+| Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT`, daily 4 km granule `PACE_OCI.YYYYMMDD.L3m.DAY.BGC.V3_2.4km.NRT.nc`, var `chlor_a` (chlor_a is in the BGC suite; there's no `…_L3M_CHL_NRT`). Global file, read lazily with `earthaccess.open` + h5netcdf. L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | day D available ~14–17 UTC on D+1 (measured) | ✅ L3M (6.5% clear on 2026-12-01); L2 🔎 |
 | Observed: Sentinel-3A / 3B OLCI | `noaacwS3AOLCIchlaDaily`, `noaacwS3BOLCIchlaDaily` (lat descending; has an `altitude` dim) | Central ERDDAP | 4 km | 65 h | ✅ (0–0.4% clear on the sample day) |
 | Observed: NOAA-20 VIIRS | `noaacwN20VIIRSchlaDaily` (WC mirror `nesdisVHNnoaa20chlaDaily` redirects to central) | Central ERDDAP | 4 km (0.0375°) | **15 days** (newest 2026-11-17; stalled?) | ⚠️ watch |
 | Gap-filled DINEOF NRT (S-NPP + N20) | `noaacwNPPN20VIIRSDINEOFDaily` | Central ERDDAP | 9 km | ended 2026-11-03 (S-NPP) | ❌ |
@@ -64,13 +78,14 @@ Notes
 | Same, `ucsdHfrW2` | West Coast ERDDAP | 2 km | 3.5 h | ✅ 4% of bbox (nearshore only) |
 | Also `ucsdHfrW1`, `ucsdHfrW500` | West Coast ERDDAP | 1 km, 500 m | — | ⚠️ nearshore only, probably not useful offshore |
 
-Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides. Don't extrapolate outside the coverage.
+Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides. Don't extrapolate outside the coverage. The 2026-12-03 sample had a few implausibly fast vectors near Pt Arena, so a QC filter is needed (speed cap / neighbour consistency).
 
 ## Altimetry (sea-surface height, eddies)
 
 | Product | Access | Res | Behind | Status |
 |---|---|---|---|---|
 | CMEMS `SEALEVEL_GLO_PHY_L4_NRT_008_046`, dataset `cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D`: `adt`, `sla`, `ugos`/`vgos` (geostrophic currents), errors | `copernicusmarine.open_dataset` | 0.125° (33×38 over the bbox) | includes today's date (recent days get revised) | ✅ |
+| _Display note_ | SLA was positive (+0.15–0.2 m) over the whole bbox on 2026-12-03 (seasonal steric height). To show eddies, display SLA minus its regional mean, or ADT with contours. | | | |
 | CMEMS demo L4 with SWOT, `cmems_obs-sl_glo_phy-ssh_nrt_demo-allsat-swos-l4-duacs-0.125deg_P1D-i` | `copernicusmarine` | 0.125° | ~3 days | ⚠️ later, compare with the standard product |
 | SWOT KaRIn L2/L3 swaths | PO.DAAC / AVISO | ~2 km in swath, sparse revisit | days | ⚠️ later, evaluate |
 

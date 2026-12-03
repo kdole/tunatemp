@@ -20,20 +20,24 @@ _Last updated: 2026-12-03_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 0.** Scaffold done (2026-12-02): `pipeline/` (uv, config.yaml with the region, ERDDAP client, CLI stub, 12 tests), `web/` (MapLibre map of the region, placeholder base map), `worker/` (dispatch stub, cron off), `ci.yml`, `pages.yml`.
-- Cloudflare (2026-12-03): R2 and `data.tunatemp.com` set up via Wrangler, then logged out. Log in again (`npx wrangler login` in `worker/`) only when deploying the Worker in Phase 6.
-- Data-source checks (`pipeline/notebooks/phase0_sources.py`; results in data-sources.md):
-  - ✅ ERDDAP: GOES-18 ACSPO L3C (`goes_west`, 3.5 h behind), MUR (44 h), Geo-Polar Blended, OLCI S-3A/B chl (65 h), HF radar 6 km / 2 km.
-  - ✅ With accounts (2026-12-03, `phase0_auth_sources.py`): VIIRS L3U N20/N21 (PO.DAAC), PACE L3M BGC NRT (OB.DAAC), CMEMS gap-free chl + sea level. Every source in the plan now has a working download path.
-  - ❌ **S-NPP ended 2026-11-02.** The DINEOF gap-filled chlorophyll stopped with it → CMEMS gap-free chl instead (ADR-012). NOAA-20 chl stalled since 2026-11-17. L3S-LEO broken on ERDDAP.
+- **Phase 0 complete (2026-12-03).** Summary:
+  - Every planned source has a working, tested download path (data-sources.md). S-NPP ended 2026-11-02 → chlorophyll from CMEMS (ADR-012).
+  - Measured latency → proposed hourly runs (ADR-014).
+  - Reference days → `pipeline/reference_days.yaml`.
+  - Infrastructure: Pages live at tunatemp.com; R2 + `data.tunatemp.com` live; all secrets set.
+  - CI: ruff, pytest, tsc, build, plus a headless-browser smoke test (~26 s web job).
+- Phase 0 scripts (`pipeline/notebooks/`): `phase0_sources.py` (ERDDAP), `phase0_auth_sources.py` (NASA/CMEMS), `phase0_plots.py` (all sources, one figure), `phase0_latency.py`, `phase0_reference_days.py`. Outputs go to `pipeline/out/` (gitignored).
+- Cloudflare: logged out of Wrangler; log in again only for the Phase 6 Worker deploy.
 
-## Next
-1. Add plots to `phase0_sources.py`; sample latency at several times of day → choose cron times
-2. Pick 4–6 reference days (summer–fall 2025) from the `goes_west` archive (back to 2022-06)
-3. Then Phase 1 (fetch → grids → R2 → manifest)
+## Next — Phase 1 (first working pipeline)
+1. `grid.py`: analysis grid (0.02°) + Web-Mercator display grid (ADR-010) + land/open-sea mask (MUR mask + `exclude_water`)
+2. Value-grid writer (int16 + JSON header, gzip) with round-trip tests
+3. Sources: `goes_west` latest + CMEMS gap-free chl → value grids
+4. `publish.py`: upload `runs/<T>/…` then `manifest.json` (boto3; prune `runs[]` to 30 days); log each source's newest timestamp
+5. `pipeline.yml`: hourly cron + workflow_dispatch, concurrency group (ADR-014)
 
 ## Open questions
-- Display range for SST color scale by season?
+- Display range for SST color scale by season? (Evidence: summer 2025 offshore SST exceeded 19 °C / 66 °F, so 52–66 °F saturates in late summer.)
 - Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
 - Is this personal-only, or a possible product? (affects ADR-003)
 - ~~Public or private repo?~~ → Public (unlimited free Actions minutes; Pages works without Pro). Everything committed, including docs, is visible.

@@ -61,8 +61,17 @@ def test_subset_query_descending_lat_lon360_extra_dim_time_range():
     info = erddap.parse_info(SERVER, "ds", info_json(lon_range="0.0, 359.99", extra_dim=True))
     info.dim(erddap.LAT_NAMES).descending = True
     assert info.lon360
-    q = erddap.subset_query(info, ["sst"], BBOX, time=("2026-11-01", "2026-11-02"))
-    assert q == "sst[(2026-11-01):(2026-11-02)][0][(40.35):(36.2)][(233.45):(238.3)]"
+    q = erddap.subset_query(info, ["sst"], BBOX, time=("2023-11-01", "2023-11-02"))
+    assert q == "sst[(2023-11-01):(2023-11-02)][0][(40.35):(36.2)][(233.45):(238.3)]"
+
+
+def test_time_range_past_newest_becomes_last():
+    # info_json's time actual_range ends at 1.7e9 s = 2023-11-14T22:13:20Z
+    info = erddap.parse_info(SERVER, "ds", info_json())
+    q = erddap.subset_query(info, ["sst"], BBOX, time=("2023-11-14T00:00Z", "2023-11-15T00:00Z"))
+    assert q.startswith("sst[(2023-11-14T00:00Z):(last)]")
+    q = erddap.subset_query(info, ["sst"], BBOX, time=("2023-11-13T00:00", "2023-11-14T00:00"))
+    assert q.startswith("sst[(2023-11-13T00:00):(2023-11-14T00:00)]")
 
 
 def test_griddap_url_percent_encodes_brackets():

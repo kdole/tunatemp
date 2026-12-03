@@ -13,6 +13,13 @@ region:
     name: Pillar Point
     lon: -122.4836
     lat: 37.5012
+  # Inland water that MUR's mask codes as open sea (connected to the ocean). Excluded from
+  # statistics and front detection; may still be displayed. Polygons are [lon, lat] rings.
+  exclude_water:
+    - name: SF Bay and Delta
+      polygon:
+        [[-122.47, 37.83], [-122.52, 37.92], [-122.56, 38.25], [-121.70, 38.25], [-121.70, 37.40],
+         [-122.20, 37.40], [-122.40, 37.60], [-122.43, 37.80]]
 
 grid:
   analysis_deg: 0.02 # native ACSPO L3U/L3C resolution; compositing + fronts run here

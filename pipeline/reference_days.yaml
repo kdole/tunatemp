@@ -1,0 +1,46 @@
+# Reference days for testing compositing and front detection (PLAN Phase 0 → Phase 3).
+# Chosen 2025-12-03 from the GOES-18 ACSPO L3C archive (`goes_west`), Jun–Oct 2025, scored by
+# notebooks/phase0_reference_days.py: clear_frac = share of open-sea pixels with ≥1 clear sample
+# in the UTC day (every 3rd hour); front_px = pixels with |∇T| > fronts.gradient_threshold on the
+# day's median field (0.04° grid, cloud/coast edges excluded). Dates are UTC days.
+# Re-plot: uv run python notebooks/phase0_reference_days.py --days reference_days.yaml
+
+days:
+  - date: 2025-08-17
+    kind: clear-upwelling
+    clear_frac: 0.97
+    front_px: 301
+    why: Clear; cold upwelled water near shore (Pt Arena–Pt Reyes) with filaments offshore.
+  - date: 2025-08-18
+    kind: clear-upwelling
+    clear_frac: 0.97
+    front_px: 423
+    why: Day after 2025-08-17 — check that detected breaks move plausibly day to day.
+  - date: 2025-09-06
+    kind: clear-warm
+    clear_frac: 0.96
+    front_px: 485
+    why: Most front pixels of the season; warm offshore water close to shore; some cloud
+      speckle near the north coast (tests cloud-edge handling).
+  - date: 2025-08-27
+    kind: marine-layer
+    clear_frac: 0.32
+    front_px: 182
+    why: Marine layer covers the coast; a clear strip with strong breaks. Composite and age
+      layers must carry this.
+  - date: 2025-08-14
+    kind: marine-layer-seam
+    clear_frac: 0.48
+    front_px: 149
+    why: Straight E–W edge near 38°N between samples from different times — a composite seam
+      that must NOT be reported as a front.
+  - date: 2025-07-14
+    kind: fully-cloudy
+    clear_frac: 0.0
+    front_px: 0
+    why: Peak marine-layer stretch (Jul 13–15 all ~0% clear). Pipeline must publish gracefully
+      (MUR background, stale-age shading, no fronts).
+
+alternates:
+  - {date: 2025-07-21, why: "Partly cloudy (46%), cold (median 14.9 °C) upwelling regime"}
+  - {date: 2025-08-28, why: "Marine layer (34%) the day after 2025-08-27"}

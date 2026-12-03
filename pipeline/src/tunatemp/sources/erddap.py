@@ -115,6 +115,11 @@ def fetch_info(server: str, dataset_id: str, client: httpx.Client | None = None)
             client.close()
 
 
+def _parse_iso(t: str) -> datetime:
+    dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
 def _fmt(x: float) -> str:
     return f"{x:.4f}".rstrip("0").rstrip(".")
 
@@ -127,7 +132,9 @@ def subset_query(
 ) -> str:
     """Build the griddap query string (after '?') for `variables` within `bbox`.
 
-    `time` is "last", an ISO time, or a (start, end) pair of ISO times.
+    `time` is "last", an ISO time, or a (start, end) pair of ISO times. A range end after the
+    dataset's newest time becomes "(last)": ERDDAP rejects ranges past the axis maximum, and
+    "everything up to now" is the normal request for near-real-time data.
     Non-spatial, non-time dimensions (altitude, zlev, depth) take their first index.
     """
     lon_min, lon_max = bbox.lon_min, bbox.lon_max
@@ -146,7 +153,11 @@ def subset_query(
                 if time == "last":
                     constraint += "[(last)]"
                 elif isinstance(time, tuple):
-                    constraint += f"[({time[0]}):({time[1]})]"
+                    end = time[1]
+                    newest = info.time_coverage_end
+                    if newest is not None and _parse_iso(end) > newest:
+                        end = "last"
+                    constraint += f"[({time[0]}):({end})]"
                 else:
                     constraint += f"[({time})]"
             elif name in LAT_NAMES:
@@ -189,7 +200,14 @@ def fetch_subset(
     client = client or _client()
     try:
         r = client.get(url)
-        r.raise_for_status()
+        if r.is_error:
+            # ERDDAP explains what's wrong in the body ("Error { ... message=... }").
+            detail = r.text[:500].replace("\n", " ") if "message=" in r.text else ""
+            raise httpx.HTTPStatusError(
+                f"ERDDAP {r.status_code} for {info.dataset_id}: {detail or url}",
+                request=r.request,
+                response=r,
+            )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "subset.nc"
             path.write_bytes(r.content)
