@@ -46,22 +46,23 @@ isotherms:
   min_length_km: 5.0 # drop shorter contour pieces (speckle)
 
 display:
-  # Default SST colour range (°F) by month of the run, Jan..Dec. From MUR monthly means for the
-  # region 2019–2025 (2nd–98th percentile of sea pixels, widest year, ~1 °F margin for daily
-  # extremes). The app's Fit button fits a single run instead. ADR-018.
+  # Default SST colour range (°F) by month of the run, Jan..Dec, from MUR daily analyses for
+  # the region 2019–2025 (every 5th day): 2nd–98th percentile of sea pixels per day, then the
+  # 10th percentile of lows / 90th of highs per month, rounded out. The app widens it to the
+  # run's own range when the water is outside it (anomalies), and Fit fits one run. ADR-018.
   sst_range_f_by_month:
-    - [50, 58] # Jan
-    - [49, 57] # Feb
-    - [48, 57] # Mar
+    - [51, 59] # Jan
+    - [49, 58] # Feb
+    - [48, 58] # Mar
     - [48, 58] # Apr
-    - [48, 60] # May
-    - [50, 62] # Jun
-    - [51, 64] # Jul
-    - [54, 68] # Aug
+    - [49, 61] # May
+    - [51, 63] # Jun
+    - [51, 65] # Jul
+    - [54, 69] # Aug
     - [55, 70] # Sep
-    - [54, 67] # Oct
-    - [52, 64] # Nov
-    - [51, 60] # Dec
+    - [52, 68] # Oct
+    - [52, 66] # Nov
+    - [51, 61] # Dec
   chl_range_mg_m3: [0.05, 10.0] # log scale
 
 publish:

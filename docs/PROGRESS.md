@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-03 (Phase 3 built, not yet deployed)_
+_Last updated: 2026-12-03 (Phase 3 deployed)_
 
 ## Done
 - Data landscape surveyed; architecture chosen (Actions → R2 → GitHub Pages). See DECISIONS ADR-001…009.
@@ -20,21 +20,20 @@ _Last updated: 2026-12-03 (Phase 3 built, not yet deployed)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 3 built locally (2026-12-03), not yet committed/deployed.** Needs a commit + push (Pages deploys the web app; `pipeline.yml` picks up the new pipeline on its next run).
+- **Phase 3 deployed (2026-12-03).** Commit 79e4332 + range fix. First Actions run (manual): 65 s total, GOES 31 s, VIIRS 33 granules in 12 s, 24 h composite 68 % clear, 5 fronts; live smoke passes (fronts drawn, tap names the sensor).
   - Pipeline `sst` group: every GOES-18 hour (ERDDAP) + every VIIRS N20/N21 L3U granule (PO.DAAC, whole-granule downloads, ADR-017) in 72 h → `composite.py` newest-clear per pixel for 24 h and 72 h → `sst_<W>h`, `_age`, `_source` grids (open sea only) + `fronts_<W>h` / `isotherms_<W>h` GeoJSON (gzip). Each source retries on its own; the group publishes if any source delivered (`source_errors` in the manifest otherwise).
   - Fronts: **gradient composite** (ADR-016) — per-scene gradients, newest usable per pixel, NMS + hysteresis + skeleton + tracing. Replaced the plan's seam suppression, which lost 18–29 % of clear pixels and real fronts along VIIRS cloud edges.
   - New `mur` group: `mur_bg` (MUR L4, open sea, 0.01 °C encoding, ~105 KB).
   - Web: 24 h / 72 h window, overlays (Temp breaks, Isotherms with whole-°F labels, Fill gaps = hatched muted MUR, Fade old = lighten pixels > 6 h old), tap shows sensor, MUR estimate where cloudy, and "Break here: 1.4 °F break, 0.5 °F/nm".
   - Tests: pipeline 51 (synthetic fronts, cloud holes, coastline, sensor-bias and day/night seams, older-pass fronts, moved fronts, tracing, isotherms, composite, vector publish); web 18 unit + hermetic smoke (now also checks a front is drawn and the tap names the sensor).
   - Acceptance tool: `uv run --env-file .env python notebooks/phase3_fronts.py --days reference_days.yaml` → `pipeline/out/phase3_<day>_24h.png` (composite + both front methods + seams + clearest single VIIRS/GOES scenes with their own fronts). My read of all six days: composite breaks match the single clear passes, no fronts along source/time seams or the 37.25° N granule gap, the cloudy day publishes what VIIRS saw and nothing invented. Krishna checked the plots 2026-12-03: looks good. **Phase 3 acceptance passed.**
-  - SST colour range: seasonal default per month of the run (`display.sst_range_f_by_month`, from MUR 2019–2025 climatology), Fit fits the run, a user range is remembered for that month only (ADR-018).
+  - SST colour range: seasonal default per month of the run (`display.sst_range_f_by_month`, from MUR daily 2019–2025), widened to the run's own range in anomalies (Dec 2026 is ~5 °F warm offshore), Fit fits the run, a user range is remembered for that month only (ADR-018).
   - Timing: full `sst mur` run 35–110 s locally (72 h GOES from ERDDAP is most of it); VIIRS ~100 MB/run.
 
 ## Next
-1. Commit + push Phase 3; trigger `gh workflow run pipeline.yml -R kdole/tunatemp` and check the run log (VIIRS download from Actions, timing) and tunatemp.com.
+1. **Scheduled runs have never fired.** `pipeline.yml` (cron `10 * * * *`) was added 2026-12-03 14:26 UTC; by 21:05 UTC only the two manual runs exist, so the site only updates when triggered by hand. Check again tomorrow (GitHub sometimes takes hours to register a new schedule). If still none: move the Phase 6 Worker cron → `workflow_dispatch` forward (needs a PAT with Actions write stored as a Worker secret).
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
-4. Confirm scheduled pipeline runs fire hourly (still unchecked from Phase 1).
 5. Phase 4 — HF radar currents, altimetry, chlorophyll observed vs. filled.
 
 ### Hand-off notes (2026-12-03)

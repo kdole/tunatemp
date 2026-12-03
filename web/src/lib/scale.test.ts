@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { restoreRange, runMonth, saveRange, seasonalRange, type Range } from "./scale";
+import { restoreRange, runMonth, saveRange, seasonalRange, widen, type Range } from "./scale";
 
 const BY_MONTH: Range[] = Array.from({ length: 12 }, (_, i) => [40 + i, 60 + i]);
 
@@ -31,5 +31,13 @@ describe("saved ranges", () => {
     expect(restoreRange("{not json", "7")).toBeNull();
     expect(restoreRange(null, "7")).toBeNull();
     expect(restoreRange(saveRange([66, 55], "7"), "7")).toBeNull();
+  });
+});
+
+describe("widen", () => {
+  it("keeps the base when the data fits, grows it when not", () => {
+    expect(widen([51, 61], [55, 60])).toEqual([51, 61]);
+    expect(widen([51, 61], [57, 66])).toEqual([51, 66]);
+    expect(widen([51, 61], [47.5, 59])).toEqual([47.5, 61]);
   });
 });

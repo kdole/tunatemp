@@ -16,6 +16,11 @@ export function seasonalRange(byMonth: Range[], t: string | undefined, fallback:
   return (month != null && byMonth[month]) || fallback;
 }
 
+/** The smallest range containing both (e.g. a seasonal default and a run's own range). */
+export function widen(base: Range, data: Range): Range {
+  return [Math.min(base[0], data[0]), Math.max(base[1], data[1])];
+}
+
 /** What is stored in localStorage: a user-chosen range and the season it was chosen for. */
 interface Saved {
   min: number;

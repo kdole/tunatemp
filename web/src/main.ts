@@ -18,7 +18,7 @@ import {
 } from "./lib/format";
 import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
-import { restoreRange, runMonth, saveRange, seasonalRange, type Range } from "./lib/scale";
+import { restoreRange, runMonth, saveRange, seasonalRange, widen, type Range } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -57,7 +57,12 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     ramp: turbo,
     log: false,
     toDisplay: cToF,
-    defaultRange: (run) => seasonalRange(__DISPLAY__.sst_range_f_by_month, run?.t, SST_FALLBACK_F),
+    defaultRange: (run) => {
+      // Seasonal range, widened to this run's 2nd–98th percentile when the water is outside it.
+      const base = seasonalRange(__DISPLAY__.sst_range_f_by_month, run?.t, SST_FALLBACK_F);
+      const r = run ? okLayer(run, `sst_${state.window}h`)?.range : undefined;
+      return r ? widen(base, [Math.floor(cToF(r[0]) * 2) / 2, Math.ceil(cToF(r[1]) * 2) / 2]) : base;
+    },
     season: (run) => String((run && runMonth(run.t)) ?? "none"),
     fit: (lo, hi) => [Math.floor(lo * 2) / 2, Math.ceil(hi * 2) / 2],
   },
@@ -105,22 +110,18 @@ const state = {
   window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
   overlays: { fronts: true, iso: false, mur: true, fade: true } as Record<Overlay, boolean>,
   scales: {} as Record<LayerKey, Scale>,
-  scaleSeason: {} as Partial<Record<LayerKey, string>>, // season the current scale belongs to
   current: null as ValueGrid | null, // grid shown on the map
   age: null as ValueGrid | null, // its age grid (SST only), for fading
   mur: null as ValueGrid | null, // background under SST
   token: 0, // guards against out-of-order loads
 };
 
-/** Use the user's range saved for this run's season, else the seasonal default. */
+/** Use the user's range saved for this run's season, else the default for the run. */
 function syncScales(run: Run | null): void {
   for (const key of Object.keys(LAYERS) as LayerKey[]) {
     const d = LAYERS[key];
-    const season = d.season(run);
-    if (state.scaleSeason[key] === season && state.scales[key]) continue;
-    const [min, max] = restoreRange(localStorage.getItem(`scale.${key}`), season) ?? d.defaultRange(run);
+    const [min, max] = restoreRange(localStorage.getItem(`scale.${key}`), d.season(run)) ?? d.defaultRange(run);
     state.scales[key] = { min, max, log: d.log };
-    state.scaleSeason[key] = season;
   }
 }
 syncScales(null);
@@ -593,8 +594,10 @@ el.min.addEventListener("change", () => setScale(Number(el.min.value), Number(el
 el.max.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.reset.addEventListener("click", () => {
   if (state.layer === "none") return;
-  setScale(...LAYERS[state.layer].defaultRange(currentRun()));
-  localStorage.removeItem(`scale.${state.layer}`); // the default follows the season, so don't pin it
+  localStorage.removeItem(`scale.${state.layer}`); // the default follows the run, so don't pin it
+  syncScales(currentRun());
+  updateLegend();
+  draw();
 });
 el.fit.addEventListener("click", () => {
   const run = currentRun();
