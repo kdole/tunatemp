@@ -20,21 +20,17 @@ _Last updated: 2026-12-03_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 0 complete (2026-12-03).** Summary:
-  - Every planned source has a working, tested download path (data-sources.md). S-NPP ended 2026-11-02 → chlorophyll from CMEMS (ADR-012).
-  - Measured latency → proposed hourly runs (ADR-014).
-  - Reference days → `pipeline/reference_days.yaml`.
-  - Infrastructure: Pages live at tunatemp.com; R2 + `data.tunatemp.com` live; all secrets set.
-  - CI: ruff, pytest, tsc, build, plus a headless-browser smoke test (~26 s web job).
-- Phase 0 scripts (`pipeline/notebooks/`): `phase0_sources.py` (ERDDAP), `phase0_auth_sources.py` (NASA/CMEMS), `phase0_plots.py` (all sources, one figure), `phase0_latency.py`, `phase0_reference_days.py`. Outputs go to `pipeline/out/` (gitignored).
-- Cloudflare: logged out of Wrangler; log in again only for the Phase 6 Worker deploy.
+- **Phase 1 built (2026-12-03)**; waiting for the first *scheduled* run to call it done.
+  - `tunatemp run [--at HOUR] [--layers sst chl] [--out DIR]` builds `sst_24h`, `sst_24h_age` (GOES-18 newest clear q5 pixel, minus SSES bias), `chl_gapfilled`, `chl_interp` (CMEMS gap-free) as value grids and publishes them to R2 with `manifest.json` last. See ARCHITECTURE §Value grid format / §Manifest.
+  - `pipeline.yml`: hourly at :10 + manual dispatch. First manual run in Actions: success, 25 s of processing, ~1 min total job (https://github.com/kdole/tunatemp/actions/runs/47126774609).
+  - Live: https://data.tunatemp.com/manifest.json
+  - Seen so far: GOES newest scene is ~3 h old at run time; CMEMS gap-free chl is D-2 at 14Z.
+- Phase 0 complete (2026-12-03): sources verified (data-sources.md), latency measured (ADR-014 accepted: hourly), reference days in `pipeline/reference_days.yaml`, Pages + R2 + secrets live, CI with headless-browser smoke test. Exploration scripts in `pipeline/notebooks/`.
 
-## Next — Phase 1 (first working pipeline)
-1. `grid.py`: analysis grid (0.02°) + Web-Mercator display grid (ADR-010) + land/open-sea mask (MUR mask + `exclude_water`)
-2. Value-grid writer (int16 + JSON header, gzip) with round-trip tests
-3. Sources: `goes_west` latest + CMEMS gap-free chl → value grids
-4. `publish.py`: upload `runs/<T>/…` then `manifest.json` (boto3; prune `runs[]` to 30 days); log each source's newest timestamp
-5. `pipeline.yml`: hourly cron + workflow_dispatch, concurrency group (ADR-014)
+## Next
+1. Confirm the scheduled runs fire (check the Actions tab after a few hours; GitHub cron can be late).
+2. Phase 2 — frontend: load `manifest.json`, colour `sst_24h` / `chl_gapfilled` client-side as MapLibre image layers, tap-to-read °F + age, colour-range control.
+3. Later in Phase 3: add VIIRS N20/N21 passes into `sst_24h` (same layer name), 72 h window, fronts.
 
 ## Open questions
 - Display range for SST color scale by season? (Evidence: summer 2025 offshore SST exceeded 19 °C / 66 °F, so 52–66 °F saturates in late summer.)
