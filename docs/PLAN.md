@@ -36,12 +36,12 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - **Done when:** a notebook renders SST (VIIRS, GOES-18, MUR), chlorophyll, HF radar, and sea-surface height for the same day and bbox. ✅ 2026-12-03 (`phase0_plots.py`)
 
 ### Phase 1 — First working pipeline
-- [ ] `fetch` module: subset ERDDAP griddap requests to the bbox, netCDF → xarray
-- [ ] Common grids from `config.yaml`: an analysis grid in lon/lat, and a display grid with rows evenly spaced in Web Mercator (ADR-010). Include a land mask.
-- [ ] Single-product outputs: latest GOES-18 L3C SST (ERDDAP `goes_west`), latest gap-filled chlorophyll (CMEMS, ADR-012)
-- [ ] Write each scalar layer as a value grid (int16 + JSON header, gzip). The app colors it and reads tapped values from it (ADR-007, ADR-010).
-- [ ] Upload to R2 under versioned keys; write `manifest.json` last
-- [ ] `pipeline.yml` GitHub Actions workflow on cron, with a manual trigger (`workflow_dispatch`); the CLI accepts `--at <ts>` so archived dates can be re-run
+- [x] `fetch` module: subset ERDDAP griddap requests to the bbox, netCDF → xarray
+- [x] Common grids from `config.yaml`: an analysis grid in lon/lat, and a display grid with rows evenly spaced in Web Mercator (ADR-010). Include a land mask.
+- [x] Single-product outputs: latest GOES-18 L3C SST (ERDDAP `goes_west`), latest gap-filled chlorophyll (CMEMS, ADR-012)
+- [x] Write each scalar layer as a value grid (int16 + JSON header, gzip). The app colors it and reads tapped values from it (ADR-007, ADR-010).
+- [x] Upload to R2 under versioned keys; write `manifest.json` last
+- [x] `pipeline.yml` GitHub Actions workflow on cron, with a manual trigger (`workflow_dispatch`); the CLI accepts `--at <ts>` so archived dates can be re-run
 - **Done when:** a scheduled run publishes grids + manifest to `data.tunatemp.com`.
 
 ### Phase 2 — First working frontend

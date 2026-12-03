@@ -1,0 +1,93 @@
+import gzip
+import json
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+
+from tunatemp import valuegrid as vg
+from tunatemp.config import load_config
+from tunatemp.layers import Layer
+from tunatemp.publish import LocalStore, update_manifest
+from tunatemp.run import run, with_retries
+
+CFG = load_config()
+NOW = datetime(2026, 12, 3, 15, 7, tzinfo=UTC)
+REGION = {"bbox": [0, 0, 1, 1]}
+
+
+def _run(t, published):
+    return {"t": t, "published": published, "prefix": f"runs/{t}/x/", "layers": {}}
+
+
+def test_manifest_replaces_same_hour_prunes_and_sorts():
+    old = {
+        "runs": [
+            _run("2026-12-03T14Z", "2026-12-03T14:08:00Z"),
+            _run("2026-12-03T15Z", "2026-12-03T15:02:00Z"),  # replaced by the new one
+            _run("2026-11-04T10Z", "2026-11-04T10:00:00Z"),  # 29+ days old → dropped
+            _run("2025-08-17T20Z", "2026-12-01T00:00:00Z"),  # archived hour, recent publish → kept
+        ]
+    }
+    m = update_manifest(old, _run("2026-12-03T15Z", "2026-12-03T15:07:00Z"), REGION, NOW, 30)
+    assert [r["t"] for r in m["runs"]] == ["2026-12-03T15Z", "2026-12-03T14Z", "2025-08-17T20Z"]
+    assert m["runs"][0]["published"] == "2026-12-03T15:07:00Z"
+    assert m["latest"] == "2026-12-03T15Z" and m["schema"] == 1
+    assert update_manifest(None, _run("a", "2026-12-03T15:07:00Z"), REGION, NOW, 30)["latest"]
+
+
+def test_with_retries():
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("503")
+        return "ok"
+
+    assert with_retries(flaky, attempts=3, sleep=lambda s: None) == "ok"
+    calls.clear()
+    try:
+        with_retries(lambda: flaky() and 1 / 0, attempts=2, sleep=lambda s: None)
+    except OSError:
+        pass
+    else:
+        raise AssertionError("should have raised")
+
+
+def _fake_sst(ctx):
+    v = np.full(ctx.grid.shape, 15.5)
+    return [Layer("sst_24h", v, vg.SST_C, {"data_time": "2026-12-03T12:00:00Z"})]
+
+
+def _broken(ctx):
+    raise TimeoutError("source down")
+
+
+def test_run_publishes_with_a_missing_group(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    store = LocalStore(tmp_path)
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    fns = {"sst": (_fake_sst, True), "chl": (_broken, False)}
+    assert run(CFG, at, store, group_fns=fns, attempts=2, sleep=lambda s: None) == 0
+
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    r = m["runs"][0]
+    assert r["t"] == "2026-12-03T15Z" and r["prefix"].startswith("runs/2026-12-03T15Z/")
+    assert (
+        r["layers"]["chl"]["status"] == "missing" and "source down" in r["layers"]["chl"]["error"]
+    )
+    sst = r["layers"]["sst_24h"]
+    assert sst["status"] == "ok" and sst["grid"] == r["prefix"] + "sst_24h.grid.bin"
+    header = json.loads((tmp_path / sst["header"]).read_text())
+    values = vg.decode((tmp_path / sst["grid"]).read_bytes(), header)
+    assert np.allclose(values, 15.5)
+    assert (tmp_path / sst["grid"]).read_bytes()[:2] == b"\x1f\x8b"  # stored gzip
+    assert gzip.decompress((tmp_path / sst["grid"]).read_bytes())
+
+
+def test_run_without_sst_publishes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    fns = {"sst": (_broken, True), "chl": (_fake_sst, False)}
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC) - timedelta(hours=1)
+    rc = run(CFG, at, LocalStore(tmp_path), group_fns=fns, attempts=1, sleep=lambda s: None)
+    assert rc == 1 and not (tmp_path / "manifest.json").exists()

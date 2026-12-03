@@ -23,3 +23,14 @@ def test_default_config_loads_and_bbox_is_valid():
 def test_bbox_rejects_bad_ranges(kwargs):
     with pytest.raises(ValueError):
         BBox(**kwargs)
+
+
+def test_parse_at_truncates_to_the_hour_in_utc():
+    from datetime import UTC, datetime
+
+    from tunatemp.cli import parse_at
+
+    assert parse_at("2025-08-17T20") == datetime(2025, 8, 17, 20, tzinfo=UTC)
+    assert parse_at("2025-08-17T20:45:10Z") == datetime(2025, 8, 17, 20, tzinfo=UTC)
+    assert parse_at("2025-08-17T13:30-07:00") == datetime(2025, 8, 17, 20, tzinfo=UTC)
+    assert parse_at(None).minute == 0

@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import sys
+from datetime import UTC, datetime
 
 from tunatemp.config import load_config
+
+
+def parse_at(value: str | None) -> datetime:
+    """The run hour: `value` (UTC unless it has an offset) or now, truncated to the hour."""
+    if value:
+        t = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        t = t if t.tzinfo else t.replace(tzinfo=UTC)
+    else:
+        t = datetime.now(UTC)
+    return t.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -13,9 +23,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="path to config.yaml (default: pipeline/config.yaml)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("show-config", help="print the region and grid settings")
-    run = sub.add_parser("run", help="run the pipeline for one timestamp (Phase 1)")
-    run.add_argument("--at", help="run timestamp, UTC ISO (default: now, rounded to the hour)")
-    run.add_argument("--layers", nargs="*", help="only these layers")
+    run = sub.add_parser("run", help="build and publish the layers for one hour")
+    run.add_argument("--at", help="run hour, UTC ISO, e.g. 2025-08-17T20 (default: this hour)")
+    run.add_argument("--layers", nargs="*", help="only these layer groups (sst, chl)")
+    run.add_argument("--out", help="write to this local folder instead of R2")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -26,8 +37,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if args.command == "run":
-        print("tunatemp run: not implemented yet (Phase 1)", file=sys.stderr)
-        return 2
+        from tunatemp.publish import LocalStore, R2Store
+        from tunatemp.run import run as run_pipeline
+
+        at = parse_at(args.at)
+        store = LocalStore(args.out) if args.out else R2Store()
+        return run_pipeline(cfg, at, store, groups=args.layers)
     return 1
 
 

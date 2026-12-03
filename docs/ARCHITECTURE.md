@@ -29,10 +29,13 @@ tunatemp/
 │   ├── src/tunatemp/
 │   │   ├── sources/           one module per product: erddap.py, goes.py, pace.py, cmems.py, hfradar.py
 │   │   ├── grid.py            analysis grid, Web-Mercator display grid, land mask, regridding
+│   │   ├── layers.py          one function per layer group (sst, chl, …) → display-grid layers
 │   │   ├── composite.py       best-recent-clear compositing + pixel age
 │   │   ├── fronts.py          gradient / edge detection, contours
-│   │   ├── render.py          value grids (int16 + header); vectors → GeoJSON
+│   │   ├── valuegrid.py       value grids (int16 + header) encode/decode
+│   │   ├── render.py          vectors → GeoJSON (Phase 3)
 │   │   ├── publish.py         R2 upload (boto3 S3 API), manifest write
+│   │   ├── run.py             one run: layer groups with retries → publish
 │   │   └── cli.py             `tunatemp run --at <ts> [--layers ...]`
 │   ├── notebooks/             Phase 0 exploration (outputs stripped)
 │   └── tests/
@@ -64,35 +67,48 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 ### R2 key layout
 ```
 manifest.json                         # small, short cache TTL (60s)
-runs/2026-12-02T15Z/
+runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run gets a new folder
   sst_24h.grid.bin  sst_24h.grid.json      # .bin uploaded with Content-Encoding: gzip
   sst_24h_age.grid.bin  sst_24h_source.grid.bin  sst_72h.grid.bin ...
   fronts_24h.geojson   isotherms_24h.geojson
   chl_gapfilled.grid.bin  chl_obs.grid.bin ...
   currents_hfr.json   ssh.grid.bin   mur_bg.grid.bin
 ```
-Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
+Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 
-### Manifest (sketch)
+### Value grid format (`valuegrid.py`)
+- `<layer>.grid.bin`: little-endian int16, row-major, row 0 = north, gzip (served with `Content-Encoding: gzip`). Columns are linear in longitude; rows are linear in Web Mercator y between the bbox edges, so drawing it as an image with corners on the bbox lines it up exactly. 485 × 415 for the current region.
+- `<layer>.grid.json`: `{format, version, width, height, dtype, byte_order, row_order, rows, bbox, nodata: -32768, scale, offset, transform, units, layer, …layer metadata}`. Value = `raw * scale + offset`, then `10 ** v` if `transform == "log10"`.
+- Encodings: SST °C at 0.001 (offset 15), age hours at 0.01, chlorophyll log10 at 0.001 (0.23 %), flags as 0/1. Typical sizes: SST ~40 KB, age ~10 KB, chl ~120 KB gzipped.
+
+### Manifest (as built in Phase 1)
 ```json
 {
   "schema": 1,
-  "generated": "2026-12-02T15:07:12Z",
-  "region": {"bbox": [-126.55, 36.2, -121.7, 40.35], "grid_deg": 0.01},
+  "generated": "2026-12-03T14:25:50Z",
+  "region": {"name": "central-north-ca", "bbox": [-126.55, 36.2, -121.7, 40.35],
+             "home_port": {"name": "Pillar Point", "lon": -122.4836, "lat": 37.5012}},
+  "latest": "2026-12-03T14Z",
   "runs": [
     {
-      "t": "2026-12-02T15Z",
+      "t": "2026-12-03T14Z", "published": "2026-12-03T14:25:50Z",
+      "prefix": "runs/2026-12-03T14Z/20261203T142550Z/",
       "layers": {
-        "sst_24h": {"url": "runs/2026-12-02T15Z/sst_24h.grid.bin", "units": "degC",
-                     "range": [11.0, 18.5], "clear_frac": 0.62,
-                     "sources": ["goes18", "viirs_n20", "viirs_n21"]},
-        "chl_gapfilled": {"url": "...", "data_date": "2026-12-01", "status": "ok"},
-        "currents_hfr": {"status": "missing", "error": "timeout"}
+        "sst_24h": {"status": "ok", "group": "sst", "grid": "runs/…/sst_24h.grid.bin",
+                    "header": "runs/…/sst_24h.grid.json", "units": "degC",
+                    "sources": ["goes18"], "window_h": 24, "scenes": 21,
+                    "data_time": "2026-12-03T11:00:00Z", "clear_frac": 0.684,
+                    "range": [13.8, 18.9]},
+        "sst_24h_age": {"…": "same shape, units h"},
+        "chl_gapfilled": {"status": "ok", "data_date": "2026-12-01", "…": "…"},
+        "chl_interp": {"status": "ok", "filled_frac": 0.2, "…": "…"},
+        "chl": {"status": "missing", "error": "TimeoutError: …"}
       }
     }
   ]
 }
 ```
+A failed layer group appears under its group name (`sst`, `chl`) with `status: missing`. `range` is the 2nd–98th percentile over open sea; `clear_frac` is the share of open-sea cells (MUR mask minus `exclude_water`) with data. Runs are newest first; `published` drives pruning.
 
 ## Frontend
 - MapLibre GL JS, plain TypeScript, Vite build. (`pmtiles` only if the base map uses it.)
@@ -103,7 +119,7 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
 - No backend. No cookies. No analytics initially.
 
 ## Scheduling
-- Phase 1: GitHub cron `0 */3 * * *` + `workflow_dispatch`.
+- Phase 1: GitHub cron `10 * * * *` (hourly, ADR-014) + `workflow_dispatch` with optional `at` / `layers` inputs.
 - Phase 6: Cloudflare Worker cron dispatches `workflow_dispatch` via the GitHub REST API (fine-grained PAT, `actions:write` on this repo only). Remove the GitHub `schedule:` trigger then.
 - Concurrency group on the workflow so runs never overlap.
 

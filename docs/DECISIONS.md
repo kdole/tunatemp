@@ -84,7 +84,7 @@ Append new entries; don't rewrite old ones — supersede them.
 **Consequences:** No `.ipynb` in git for now; nbstripout stays a dev dependency in case we add real notebooks.
 
 ## ADR-014 — Run the pipeline hourly
-**2026-12-03 · Proposed** (confirm in Phase 1 once a run's duration is known)
+**2026-12-03 · Accepted** (confirmed by Krishna 2026-12-03; a full Phase 1 run takes ~30 s locally)
 **Context:** Measured latency (data-sources.md): GOES-18 hour H arrives at ~H+3 h, every hour. VIIRS passes over the region at 08–13 and 18–23 UTC and arrive ~1.3 h later (p90 2.3 h). PACE and CMEMS products are daily. A fixed 3-hourly run would leave each VIIRS pass waiting up to 3 h more. The repo is public, so Actions minutes are free. R2 writes would be ~20 objects × 24 runs × 30 days ≈ 15k/month (free tier: 1M).
-**Decision:** Run hourly at about :10 past the hour (GitHub cron in Phase 1, Worker cron in Phase 6). Each run fetches only what's new since the last published run and re-uses cached daily products.
+**Decision:** Run hourly at about :10 past the hour (GitHub cron in Phase 1, Worker cron in Phase 6). Phase 1 simply re-fetches the 24 h GOES window and the newest daily chlorophyll each run (small and fast). Fetch only what's new and re-use cached daily products once runs get slow (VIIRS downloads in Phase 3).
 **Consequences:** New passes show up within ~1–2.5 h of the satellite overpass, and GOES within ~3–4 h. Runs must be quick (target < 5 min) and idempotent. The concurrency group stops overlaps. Revisit if runs get slow or R2 operations approach the free tier.

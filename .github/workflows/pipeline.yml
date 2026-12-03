@@ -1,0 +1,62 @@
+name: pipeline
+
+# Hourly at :10 (ADR-014). GitHub may start scheduled runs late or skip some under load;
+# Phase 6 moves the trigger to a Cloudflare Worker cron (ADR-006).
+on:
+  schedule:
+    - cron: "10 * * * *"
+  workflow_dispatch:
+    inputs:
+      at:
+        description: "Run hour, UTC ISO (e.g. 2025-08-17T20). Empty = this hour."
+        required: false
+      layers:
+        description: "Layer groups, space-separated (e.g. 'sst chl'). Empty = all."
+        required: false
+
+permissions:
+  contents: read
+
+# Never run two at once (both rewrite manifest.json); queue instead of cancelling.
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: pipeline
+    env:
+      TUNATEMP_CACHE: ${{ github.workspace }}/pipeline/cache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1 # no moving major tag for this action
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-dev
+      # Static inputs (the land mask) — keyed on the config, so a new bbox rebuilds them.
+      - uses: actions/cache@v6
+        with:
+          path: pipeline/cache
+          key: pipeline-static-${{ hashFiles('pipeline/config.yaml') }}
+      - name: Run
+        env:
+          AT: ${{ inputs.at }}
+          LAYERS: ${{ inputs.layers }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
+          EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+          COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+          COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+        run: |
+          args=()
+          [ -n "$AT" ] && args+=(--at "$AT")
+          # shellcheck disable=SC2206 # word splitting is intended
+          [ -n "$LAYERS" ] && args+=(--layers $LAYERS)
+          uv run --no-dev tunatemp run "${args[@]}"
