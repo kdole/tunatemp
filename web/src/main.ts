@@ -1,6 +1,11 @@
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre v6 loads its worker from a separate file. Vite won't bundle it unless we
+// import it explicitly as an asset URL; without this the map stays blank.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "./style.css";
+
+maplibregl.setWorkerUrl(workerUrl);
 
 const { bbox, home_port } = __REGION__;
 
