@@ -5,3 +5,10 @@ interface Region {
 }
 
 declare const __REGION__: Region;
+
+interface Display {
+  sst_range_f: [number, number];
+  chl_range_mg_m3: [number, number];
+}
+
+declare const __DISPLAY__: Display;

@@ -162,6 +162,6 @@ def publish_run(
     old_bytes = store.get(MANIFEST_KEY)
     old = json.loads(old_bytes) if old_bytes else None
     manifest = update_manifest(old, run, region, now, retention_days)
-    body = json.dumps(manifest, indent=1).encode()
+    body = json.dumps(manifest, separators=(",", ":")).encode()
     store.put(MANIFEST_KEY, body, "application/json", CACHE_MANIFEST)
     return manifest

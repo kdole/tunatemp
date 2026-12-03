@@ -42,6 +42,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
       # Browser smoke test (scripts/smoke.mjs): loads the built site in headless Chrome.
       # Uses the Chrome preinstalled on GitHub's Ubuntu runners, so nothing is downloaded.

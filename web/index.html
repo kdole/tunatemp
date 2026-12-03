@@ -3,12 +3,50 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Satellite SST temperature breaks and chlorophyll for West Coast offshore fishing." />
+    <meta name="theme-color" content="#0b3d5c" />
     <title>TunaTemp</title>
   </head>
   <body>
     <div id="map"></div>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <section id="panel" class="panel" aria-label="Layers">
+      <header class="panel-head">
+        <strong>TunaTemp</strong>
+        <button id="collapse" class="icon" type="button" aria-expanded="true" aria-controls="panel-body" title="Hide panel">▾</button>
+      </header>
+      <div id="panel-body">
+        <div class="layers" role="radiogroup" aria-label="Layer">
+          <label><input type="radio" name="layer" value="sst" checked /> Water temp</label>
+          <label><input type="radio" name="layer" value="chl" /> Chlorophyll</label>
+          <label><input type="radio" name="layer" value="none" /> Off</label>
+        </div>
+
+        <div class="runs">
+          <button id="older" class="icon" type="button" title="Earlier run">◀</button>
+          <select id="run" aria-label="Run time"></select>
+          <button id="newer" class="icon" type="button" title="Later run">▶</button>
+        </div>
+
+        <div id="legend" class="legend">
+          <canvas id="legend-bar" width="256" height="12"></canvas>
+          <div class="range">
+            <input id="min" type="number" inputmode="decimal" aria-label="Colour scale minimum" />
+            <span id="units"></span>
+            <input id="max" type="number" inputmode="decimal" aria-label="Colour scale maximum" />
+            <button id="fit" type="button" title="Fit the colours to this run's values">Fit</button>
+            <button id="reset" type="button" title="Default colour range">Reset</button>
+          </div>
+        </div>
+
+        <p id="status" class="status">Loading…</p>
+        <p class="hint">Tap the map to read values.</p>
+      </div>
+    </section>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

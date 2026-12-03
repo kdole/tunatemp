@@ -90,4 +90,4 @@ Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides
 | SWOT KaRIn L2/L3 swaths | PO.DAAC / AVISO | ~2 km in swath, sparse revisit | days | ⚠️ later, evaluate |
 
 ## Base map
-Placeholder in the scaffold: OpenFreeMap `positron` style. Options to evaluate in Phase 2: ESRI World Ocean Base (raster, check terms), OpenFreeMap / Protomaps (vector), NOAA ENC charts. Record choice in DECISIONS.
+OpenFreeMap `positron` (`https://tiles.openfreemap.org/styles/positron`), free, no key (ADR-015). Fallback: a self-hosted Protomaps extract on R2.

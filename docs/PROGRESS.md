@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-03 (Phase 2)_
 
 ## Done
 - Data landscape surveyed; architecture chosen (Actions → R2 → GitHub Pages). See DECISIONS ADR-001…009.
@@ -20,17 +20,20 @@ _Last updated: 2026-12-03_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 1 built (2026-12-03)**; waiting for the first *scheduled* run to call it done.
-  - `tunatemp run [--at HOUR] [--layers sst chl] [--out DIR]` builds `sst_24h`, `sst_24h_age` (GOES-18 newest clear q5 pixel, minus SSES bias), `chl_gapfilled`, `chl_interp` (CMEMS gap-free) as value grids and publishes them to R2 with `manifest.json` last. See ARCHITECTURE §Value grid format / §Manifest.
-  - `pipeline.yml`: hourly at :10 + manual dispatch. First manual run in Actions: success, 25 s of processing, ~1 min total job (https://github.com/kdole/tunatemp/actions/runs/47126774609).
-  - Live: https://data.tunatemp.com/manifest.json
-  - Seen so far: GOES newest scene is ~3 h old at run time; CMEMS gap-free chl is D-2 at 14Z.
-- Phase 0 complete (2026-12-03): sources verified (data-sources.md), latency measured (ADR-014 accepted: hourly), reference days in `pipeline/reference_days.yaml`, Pages + R2 + secrets live, CI with headless-browser smoke test. Exploration scripts in `pipeline/notebooks/`.
+- **Phase 2 built (2026-12-03)** — tunatemp.com shows live data:
+  - Loads `manifest.json` from data.tunatemp.com (`?data=<url>` overrides, e.g. a local `tunatemp run --out` folder served over HTTP).
+  - Layers: water temp (`sst_24h`, turbo, °F) / chlorophyll (`chl_gapfilled`, viridis, log) / off. Run picker (◀ select ▶). Colour range inputs + Fit (this run's 2–98 %) + Reset; saved in localStorage.
+  - Tap → position (deg + decimal minutes), °F (°C), when the pixel was seen, chlorophyll (+ "gap-filled").
+  - Banner if the manifest is > 12 h old. Panel collapses on phones. Geolocate button.
+  - Tests: vitest unit tests (decode, Mercator cell lookup, colours, formatting); smoke test now serves a synthetic manifest + grids, taps the map and checks the readout. `npm run smoke -- --live --screenshot x.png` checks against real data.
+  - Base map decision: ADR-015 (OpenFreeMap positron).
+- **Phase 1 built (2026-12-03)**: `tunatemp run` publishes `sst_24h`, `sst_24h_age`, `chl_gapfilled`, `chl_interp` + `manifest.json` to R2; `pipeline.yml` hourly at :10. Manual Actions run OK (25 s). **First scheduled run not yet seen** (new GitHub schedules can take a while to start).
+- Phase 0 complete: sources verified (data-sources.md), latency → ADR-014 hourly, reference days in `pipeline/reference_days.yaml`.
 
 ## Next
-1. Confirm the scheduled runs fire (check the Actions tab after a few hours; GitHub cron can be late).
-2. Phase 2 — frontend: load `manifest.json`, colour `sst_24h` / `chl_gapfilled` client-side as MapLibre image layers, tap-to-read °F + age, colour-range control.
-3. Later in Phase 3: add VIIRS N20/N21 passes into `sst_24h` (same layer name), 72 h window, fronts.
+1. Confirm scheduled pipeline runs fire hourly (Actions tab). If GitHub's cron stays unreliable, pull the Worker trigger (ADR-006) forward from Phase 6.
+2. Krishna: try it on a phone at sea-level use: is the panel too big? are °F ranges/age wording right?
+3. Phase 3 — compositing + temperature breaks: add VIIRS N20/N21 passes into `sst_24h`, 72 h window, seam-aware fronts (GeoJSON), isotherms; acceptance on `reference_days.yaml`.
 
 ## Open questions
 - Display range for SST color scale by season? (Evidence: summer 2025 offshore SST exceeded 19 °C / 66 °F, so 52–66 °F saturates in late summer.)

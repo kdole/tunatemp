@@ -1,19 +1,101 @@
 // Browser smoke test: serve the production build, load it in headless Chromium, and fail if the
-// map doesn't load or anything errors. Run after `npm run build`:  npm run smoke
+// map or the data layer doesn't load, a tap doesn't show a reading, or anything errors.
+// Run after `npm run build`:
+//   npm run smoke                                 hermetic (CI)
+//   npm run smoke -- --live --screenshot out.png  real base map + data.tunatemp.com, save a picture
 //
-// Hermetic on purpose: the third-party base map is replaced with a tiny local style and all other
-// external requests are blocked, so CI never fails because a tile server is slow or down.
+// Hermetic mode replaces the third-party base map with a tiny local style, serves a synthetic
+// manifest + value grids for data.tunatemp.com, and blocks every other external request, so CI
+// never fails because a tile server or the pipeline is down.
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { parse } from "yaml";
 
-const TIMEOUT_MS = 30_000;
+const { values: opts } = parseArgs({
+  options: {
+    live: { type: "boolean", default: false },
+    screenshot: { type: "string" },
+    width: { type: "string", default: "800" },
+    height: { type: "string", default: "600" },
+  },
+});
+const TIMEOUT_MS = opts.live ? 60_000 : 30_000;
+const DATA_ORIGIN = "https://data.tunatemp.com";
 const STUB_STYLE = {
   version: 8,
   sources: {},
   layers: [{ id: "bg", type: "background", paint: { "background-color": "#c0c4c8" } }],
 };
 
-const server = await preview({ preview: { port: 4174, strictPort: true }, logLevel: "warn" });
+// --- Synthetic data in the pipeline's formats (docs/ARCHITECTURE.md) ---------------------------
+const region = parse(readFileSync(new URL("../../pipeline/config.yaml", import.meta.url), "utf8")).region;
+const b = region.bbox;
+const W = 97;
+const H = 83;
+function grid(layer, enc, f) {
+  const raw = Buffer.alloc(W * H * 2);
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const v = f(c / (W - 1), r / (H - 1));
+      let q = -32768;
+      if (Number.isFinite(v)) {
+        const s = enc.transform === "log10" ? Math.log10(v) : v;
+        q = Math.max(-32767, Math.min(32767, Math.round((s - enc.offset) / enc.scale)));
+      }
+      raw.writeInt16LE(q, 2 * (r * W + c));
+    }
+  }
+  const header = {
+    format: "tunatemp-valuegrid", version: 1, width: W, height: H, dtype: "int16",
+    byte_order: "little", row_order: "north-to-south", rows: "web-mercator",
+    bbox: [b.lon_min, b.lat_min, b.lon_max, b.lat_max], nodata: -32768, layer, ...enc,
+  };
+  return { raw, header };
+}
+const SST = { scale: 0.001, offset: 15, transform: null, units: "degC" };
+const prefix = "runs/2026-12-03T14Z/20261203T142550Z/";
+const files = {
+  sst_24h: grid("sst_24h", SST, (x, y) => (x > 0.7 && y < 0.2 ? NaN : 12 + 6 * x + (x > 0.5 ? 1 : 0))),
+  sst_24h_age: grid("sst_24h_age", { scale: 0.01, offset: 0, transform: null, units: "h" }, () => 5),
+  chl_gapfilled: grid("chl_gapfilled", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => 10 ** (-1 + 2 * x)),
+  chl_interp: grid("chl_interp", { scale: 1, offset: 0, transform: null, units: "1" }, (x) => (x < 0.3 ? 1 : 0)),
+};
+const layerEntry = (name, extra) => ({
+  status: "ok", grid: `${prefix}${name}.grid.bin`, header: `${prefix}${name}.grid.json`, ...extra,
+});
+const manifest = {
+  schema: 1,
+  generated: new Date().toISOString(),
+  region: { name: region.name, bbox: [b.lon_min, b.lat_min, b.lon_max, b.lat_max] },
+  latest: "2026-12-03T14Z",
+  runs: [
+    {
+      t: "2026-12-03T14Z", published: "2026-12-03T14:25:50Z", prefix,
+      layers: {
+        sst_24h: layerEntry("sst_24h", { data_time: "2026-12-03T11:00:00Z", clear_frac: 0.7, range: [12, 19] }),
+        sst_24h_age: layerEntry("sst_24h_age", {}),
+        chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
+        chl_interp: layerEntry("chl_interp", { filled_frac: 0.3 }),
+      },
+    },
+  ],
+};
+function fixture(url) {
+  const path = new URL(url).pathname.slice(1);
+  if (path === "manifest.json") return { contentType: "application/json", body: JSON.stringify(manifest) };
+  const m = /([a-z0-9_]+)\.grid\.(bin|json)$/.exec(path);
+  if (!m || !files[m[1]]) return null;
+  return m[2] === "bin"
+    ? { contentType: "application/octet-stream", body: files[m[1]].raw }
+    : { contentType: "application/json", body: JSON.stringify(files[m[1]].header) };
+}
+
+// --- Browser ------------------------------------------------------------------------------------
+// --live fetches real data, so it must use an origin the bucket's CORS allows (localhost:4173).
+const port = opts.live ? 4173 : 4174;
+const server = await preview({ preview: { port, strictPort: true }, logLevel: "warn" });
 const base = server.resolvedUrls.local[0];
 const origin = new URL(base).origin;
 
@@ -25,42 +107,71 @@ const browser = await chromium.launch({
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], // software WebGL
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  const page = await browser.newPage({
+    viewport: { width: Number(opts.width), height: Number(opts.height) },
+  });
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
   page.on("response", (r) => {
-    if (r.url().startsWith(origin) && r.status() >= 400) {
+    if ((r.url().startsWith(origin) || r.url().startsWith(DATA_ORIGIN)) && r.status() >= 400) {
       problems.push(`HTTP ${r.status()} ${r.url()}`);
     }
   });
 
-  await page.route(
-    (url) => url.origin !== origin,
-    (route) => {
-      const url = route.request().url();
-      if (url.includes("/styles/")) {
-        return route.fulfill({ contentType: "application/json", body: JSON.stringify(STUB_STYLE) });
-      }
-      return route.abort("blockedbyclient");
-    },
-  );
+  if (!opts.live) {
+    await page.route(
+      (url) => url.origin !== origin,
+      (route) => {
+        const url = route.request().url();
+        if (url.startsWith(DATA_ORIGIN)) {
+          const f = fixture(url);
+          return f ? route.fulfill(f) : route.fulfill({ status: 404, body: "not in fixture" });
+        }
+        if (url.includes("/styles/")) {
+          return route.fulfill({ contentType: "application/json", body: JSON.stringify(STUB_STYLE) });
+        }
+        return route.abort("blockedbyclient");
+      },
+    );
+  }
 
   await page.goto(base);
-  await page
-    .waitForFunction(() => document.documentElement.dataset.mapState !== "loading", null, {
-      timeout: TIMEOUT_MS,
-    })
-    .catch(() => problems.push(`map did not finish loading within ${TIMEOUT_MS / 1000}s`));
+  const waitFor = (attr, what) =>
+    page
+      .waitForFunction((a) => document.documentElement.dataset[a] !== "loading", attr, { timeout: TIMEOUT_MS })
+      .catch(() => problems.push(`${what} did not finish loading within ${TIMEOUT_MS / 1000}s`));
+  await waitFor("mapState", "map");
+  await waitFor("dataState", "data layer");
 
-  const state = await page.evaluate(() => document.documentElement.dataset.mapState);
-  if (state !== "loaded") problems.push(`map state is "${state}", expected "loaded"`);
+  const states = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+  if (states.mapState !== "loaded") problems.push(`map state is "${states.mapState}", expected "loaded"`);
+  if (states.dataState !== "loaded") problems.push(`data state is "${states.dataState}", expected "loaded"`);
   const canvas = await page.evaluate(() => {
     const c = document.querySelector("canvas.maplibregl-canvas");
     return c ? { w: c.width, h: c.height } : null;
   });
   if (!canvas || canvas.w === 0 || canvas.h === 0) problems.push("no map canvas");
+
+  // Tap the middle of the map (inside the region) → a popup with a °F reading.
+  const box = await page.locator("#map").boundingBox();
+  await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+  const readout = await page
+    .locator(".readout")
+    .textContent({ timeout: 10_000 })
+    .catch(() => null);
+  if (!readout) problems.push("tap showed no readout");
+  else if (!/°F/.test(readout)) problems.push(`readout has no °F reading: ${readout}`);
+  else console.log(`tap readout: ${readout}`);
+  if (opts.screenshot) await page.screenshot({ path: opts.screenshot });
+
+  // Switch to chlorophyll: still no errors.
+  await page.locator('input[name="layer"][value="chl"]').check();
+  await page.waitForTimeout(500);
+  const status = await page.locator("#status").textContent();
+  if (!/chlorophyll/i.test(status ?? "")) problems.push(`chl status missing: ${status}`);
+  if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl.png") });
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
@@ -70,4 +181,4 @@ if (problems.length) {
   console.error("Smoke test FAILED:\n  " + problems.join("\n  "));
   process.exit(1);
 }
-console.log("Smoke test passed: map loaded with no errors.");
+console.log("Smoke test passed: map and data loaded, tap reading shown, no errors.");

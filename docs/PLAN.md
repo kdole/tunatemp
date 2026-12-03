@@ -45,11 +45,11 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - **Done when:** a scheduled run publishes grids + manifest to `data.tunatemp.com`.
 
 ### Phase 2 — First working frontend
-- [ ] Vite + MapLibre; base map (free vector or ESRI ocean tiles; record the choice in DECISIONS)
-- [ ] Load the manifest; color value grids in the client (canvas → MapLibre image source); layer toggles (SST, chl); time picker for available timestamps
-- [ ] Tap → temperature in °F and chlorophyll at that point; show the age of the data
-- [ ] Color scale fitted to the region (e.g. 52–66 °F), adjustable by the user (re-colored in the client)
-- [ ] `pages.yml` deploy; custom domain tunatemp.com with HTTPS
+- [x] Vite + MapLibre; base map: OpenFreeMap positron (ADR-015)
+- [x] Load the manifest; color value grids in the client (canvas → MapLibre image source); layer toggles (SST, chl); time picker for available timestamps
+- [x] Tap → temperature in °F and chlorophyll at that point; show the age of the data
+- [x] Color scale fitted to the region (e.g. 52–66 °F), adjustable by the user (re-colored in the client)
+- [x] `pages.yml` deploy; custom domain tunatemp.com with HTTPS
 - **Done when:** the latest SST and chlorophyll can be read on a phone at tunatemp.com.
 
 ### Phase 3 — Cloud-free compositing and temperature breaks (the core value)

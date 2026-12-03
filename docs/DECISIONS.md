@@ -88,3 +88,10 @@ Append new entries; don't rewrite old ones — supersede them.
 **Context:** Measured latency (data-sources.md): GOES-18 hour H arrives at ~H+3 h, every hour. VIIRS passes over the region at 08–13 and 18–23 UTC and arrive ~1.3 h later (p90 2.3 h). PACE and CMEMS products are daily. A fixed 3-hourly run would leave each VIIRS pass waiting up to 3 h more. The repo is public, so Actions minutes are free. R2 writes would be ~20 objects × 24 runs × 30 days ≈ 15k/month (free tier: 1M).
 **Decision:** Run hourly at about :10 past the hour (GitHub cron in Phase 1, Worker cron in Phase 6). Phase 1 simply re-fetches the 24 h GOES window and the newest daily chlorophyll each run (small and fast). Fetch only what's new and re-use cached daily products once runs get slow (VIIRS downloads in Phase 3).
 **Consequences:** New passes show up within ~1–2.5 h of the satellite overpass, and GOES within ~3–4 h. Runs must be quick (target < 5 min) and idempotent. The concurrency group stops overlaps. Revisit if runs get slow or R2 operations approach the free tier.
+
+## ADR-015 — Base map: OpenFreeMap "positron" vector style
+**2026-12-03 · Accepted**
+**Context:** Phase 2 needs a free base map that works on a phone with no API key. Options: ESRI World Ocean Base (raster; its terms need an ArcGIS account for most uses), Protomaps (self-host a PMTiles extract on R2, more setup), NOAA ENC charts (detailed but busy, slow WMS), OpenFreeMap (free hosted vector tiles, no key, no usage limits stated).
+**Decision:** OpenFreeMap `positron`. Its light grey palette doesn't compete with the SST/chlorophyll colours. Data layers go under the place labels.
+**Consequences:** Depends on a free community service. If it goes down or gets slow, self-host a Protomaps extract of the region on R2 (small: one region, z0–12). Nautical detail (depth contours, canyons) isn't shown; add bathymetry contours later as their own layer (Phase 4+).
+
