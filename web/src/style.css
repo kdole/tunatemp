@@ -35,6 +35,28 @@ body {
   display: none;
 }
 
+/* Same footprint and look as MapLibre's map controls (29 px square, white, rounded). */
+button.collapse {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  color: #333;
+}
+
+button.collapse svg {
+  transition: transform 0.15s;
+}
+
+.panel.collapsed button.collapse svg {
+  transform: rotate(-90deg);
+}
+
 button,
 select,
 input {

@@ -101,7 +101,11 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "top-right");
+// maxZoom: show where you are among the fishing grounds, not the street you're on.
+map.addControl(
+  new maplibregl.GeolocateControl({ trackUserLocation: true, fitBoundsOptions: { maxZoom: 9 } }),
+  "top-right",
+);
 map.addControl(new maplibregl.ScaleControl({ unit: "nautical" }), "bottom-left");
 
 // State for the browser smoke test (scripts/smoke.mjs) and debugging:
@@ -316,7 +320,7 @@ function setScale(min: number, max: number): void {
 
 el.collapse.addEventListener("click", () => {
   const collapsed = el.panel.classList.toggle("collapsed");
-  el.collapse.textContent = collapsed ? "▸" : "▾";
+  el.collapse.title = collapsed ? "Show panel" : "Hide panel";
   el.collapse.setAttribute("aria-expanded", String(!collapsed));
 });
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="layer"]')) {
