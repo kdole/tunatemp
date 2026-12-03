@@ -26,6 +26,14 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "nautical" }), "bottom-left");
 
+// Map state for the browser smoke test (scripts/smoke.mjs) and for debugging:
+// <html data-map-state="loading|loaded|error">.
+document.documentElement.dataset.mapState = "loading";
+map.on("error", (e) => {
+  document.documentElement.dataset.mapState = "error";
+  console.error("map error:", e.error);
+});
+
 map.on("load", () => {
   map.addSource("region", {
     type: "geojson",
@@ -56,4 +64,7 @@ map.on("load", () => {
     .setLngLat([home_port.lon, home_port.lat])
     .setPopup(new maplibregl.Popup().setText(home_port.name))
     .addTo(map);
+  if (document.documentElement.dataset.mapState !== "error") {
+    document.documentElement.dataset.mapState = "loaded";
+  }
 });
