@@ -2,7 +2,7 @@
 
 **Status key:** ✅ verified (ID confirmed, bbox subset downloaded) · 🔎 listed in a catalogue, download not yet tested (needs credentials) · ⚠️ to verify · ❌ rejected / ended
 **"Behind"** = how far the newest timestep lagged real time when checked (2026-12-02 ~05:30 UTC, one sample). It's not the true overpass-to-available latency yet; Phase 0 should sample it at several times of day.
-Re-run the checks: `cd pipeline && uv run python notebooks/phase0_sources.py [dataset_id ...]`.
+Re-run the checks: `cd pipeline && uv run python notebooks/phase0_sources.py [dataset_id ...]` (ERDDAP) and `uv run --env-file .env python notebooks/phase0_auth_sources.py [nasa] [cmems]` (needs accounts; checked 2026-12-03 ~05 UTC).
 
 General notes
 - Prefer ERDDAP **griddap** subset requests. `tunatemp.sources.erddap` reads each dataset's `/info/` metadata, so latitude direction and 0–360 longitude are handled automatically. Some −180..180 grids report a lon max slightly over 180 (e.g. 180.019), and the client allows for that.
@@ -21,8 +21,8 @@ General notes
 |---|---|---|---|---|---|
 | Hourly geostationary (**primary**, ADR-011) | ACSPO GOES-18 ABI L3C v2.90 (`ABI_G18-STAR-L3C-v2.90`). Variables: `sea_surface_temperature`, `quality_level`, `sses_bias`, `sst_dtime`, `sst_gradient_magnitude`, `sst_front_position`. Archive from 2022-06-07 | West Coast ERDDAP `goes_west` (lat descending, lon −180..180). Same data on PO.DAAC as `G18-ABI-L3C-ACSPO-v2.90` | 0.02° | 3.5 h | ✅ |
 | Hourly geostationary (fallback) | NESDIS GOES-R `ABI-L2-SSTF` (full disk, **not ACSPO**; `DQF` flags, 0 = good) | `s3://noaa-goes18/ABI-L2-SSTF/YYYY/DDD/HH/` (anonymous, us-east-1) | ~2 km at nadir | ? | ⚠️ |
-| Polar, sharpest: NOAA-20 | ACSPO VIIRS L3U per-pass, 10-min granules: `VIIRS_N20-STAR-L3U-v2.80` | PO.DAAC (`earthaccess`) | 0.02° | ~1.2 h | 🔎 |
-| Polar, sharpest: NOAA-21 | ACSPO VIIRS L3U per-pass: `N21-VIIRS-L3U-ACSPO-v2.80` (**different naming** from N20) | PO.DAAC (`earthaccess`) | 0.02° | ~2 h | 🔎 |
+| Polar, sharpest: NOAA-20 | ACSPO VIIRS L3U per-pass, 10-min granules: `VIIRS_N20-STAR-L3U-v2.80`. SST in **kelvin**; dims `lat` (descending), `lon`; same 0.02° grid as `goes_west` (208×243 over the bbox) | PO.DAAC (`earthaccess`, download whole granule then subset) | 0.02° | ~1.2 h globally; 7 granules over the bbox in 36 h | ✅ |
+| Polar, sharpest: NOAA-21 | ACSPO VIIRS L3U per-pass: `N21-VIIRS-L3U-ACSPO-v2.80` (**different naming** from N20; same file layout) | PO.DAAC (`earthaccess`) | 0.02° | ~2 h globally; 8 granules over the bbox in 36 h | ✅ |
 | Polar: S-NPP | `VIIRS_NPP-STAR-L3U-v2.80`: last granule 2026-11-02 | — | — | ended | ❌ |
 | Polar, combined | ACSPO L3S-LEO daily NRT (`noaacwLEOACSPOSSTL3SnrtCDaily`) | West Coast ERDDAP → redirects to central, which returns 404 | 0.02° | ~4 days (newest 2026-11-28) | ❌ (broken + slow) |
 | Gap-free background | MUR SST v4.1 (L4), `jplMURSST41` (lat ascending, lon −180..180) | West Coast ERDDAP | 0.01° nominal (heavily smoothed in gaps) | 44 h | ✅ |
@@ -42,8 +42,8 @@ Notes
 
 | Layer | Product / dataset ID | Access | Res | Behind | Status |
 |---|---|---|---|---|---|
-| Gap-filled daily (**primary**, ADR-012) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`) | `copernicusmarine` (account) | 4 km (0.0417°) | newest day 2026-11-30 (~1.5 days) | 🔎 |
-| Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT` (daily mapped; chlor_a is in the BGC suite. There's no `…_L3M_CHL_NRT`). L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | L3M newest 2026-11-30; L2 ~3.5 h | 🔎 |
+| Gap-filled daily (**primary**, ADR-012) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`: bit 1 = LAND, bit 2 = INTERPOLATED, so observed vs. filled comes for free) | `copernicusmarine.open_dataset` (lazy, bbox subset) | 4 km (0.0417°), 99×116 over the bbox | day D available ~D+2 05 UTC | ✅ |
+| Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT`, daily 4 km granule `PACE_OCI.YYYYMMDD.L3m.DAY.BGC.V3_2.4km.NRT.nc`, var `chlor_a` (chlor_a is in the BGC suite; there's no `…_L3M_CHL_NRT`). Global file, read lazily with `earthaccess.open` + h5netcdf. L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | day D available ~D+2 | ✅ L3M (6.5% clear on 2026-12-01); L2 🔎 |
 | Observed: Sentinel-3A / 3B OLCI | `noaacwS3AOLCIchlaDaily`, `noaacwS3BOLCIchlaDaily` (lat descending; has an `altitude` dim) | Central ERDDAP | 4 km | 65 h | ✅ (0–0.4% clear on the sample day) |
 | Observed: NOAA-20 VIIRS | `noaacwN20VIIRSchlaDaily` (WC mirror `nesdisVHNnoaa20chlaDaily` redirects to central) | Central ERDDAP | 4 km (0.0375°) | **15 days** (newest 2026-11-17; stalled?) | ⚠️ watch |
 | Gap-filled DINEOF NRT (S-NPP + N20) | `noaacwNPPN20VIIRSDINEOFDaily` | Central ERDDAP | 9 km | ended 2026-11-03 (S-NPP) | ❌ |
@@ -70,7 +70,7 @@ Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides
 
 | Product | Access | Res | Behind | Status |
 |---|---|---|---|---|
-| CMEMS `SEALEVEL_GLO_PHY_L4_NRT_008_046`, dataset `cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D`: `adt`, `sla`, `ugos`/`vgos` (geostrophic currents), errors | `copernicusmarine` (account) | 0.125° | newest 2026-12-02 (recent days get revised) | 🔎 |
+| CMEMS `SEALEVEL_GLO_PHY_L4_NRT_008_046`, dataset `cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D`: `adt`, `sla`, `ugos`/`vgos` (geostrophic currents), errors | `copernicusmarine.open_dataset` | 0.125° (33×38 over the bbox) | includes today's date (recent days get revised) | ✅ |
 | CMEMS demo L4 with SWOT, `cmems_obs-sl_glo_phy-ssh_nrt_demo-allsat-swos-l4-duacs-0.125deg_P1D-i` | `copernicusmarine` | 0.125° | ~3 days | ⚠️ later, compare with the standard product |
 | SWOT KaRIn L2/L3 swaths | PO.DAAC / AVISO | ~2 km in swath, sparse revisit | days | ⚠️ later, evaluate |
 

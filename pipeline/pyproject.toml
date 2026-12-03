@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "TunaTemp data pipeline: satellite SST, fronts, chlorophyll for West Coast fishing"
 requires-python = ">=3.12"
 dependencies = [
+    "copernicusmarine>=2.5.2",
+    "earthaccess>=1.0.0",
     "h5netcdf>=1.8.3",
     "httpx>=0.29.0",
     "netcdf4>=1.7.5.1.post1",
