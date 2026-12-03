@@ -29,17 +29,39 @@ composite:
   windows_h: [24, 72]
   quality_level_min: 5 # ACSPO / GHRSST quality_level
   seam_max_age_jump_h: 6 # tune: suppress gradients between pixels whose ages differ more than this
+  # Head start (hours) per source when picking the newest clear pixel: a VIIRS pass beats GOES
+  # scenes less than this much newer (sharper, better cloud mask). 0 = strictly newest. tune
+  polar_preference_h: {n20: 0, n21: 0}
 
 fronts:
   smoothing_sigma_km: 2.0 # tune
   gradient_threshold_c_per_km: 0.15 # tune (~0.5 °F per mile ≈ 0.17 °C/km)
   min_length_km: 10.0 # tune
+  hysteresis_low_frac: 0.6 # tune: weaker pixels (≥ this × threshold) continue a strong front
+  edge_erode_px: 1 # drop this many pixels along cloud/coast edges before smoothing
+  min_weight: 0.5 # no gradient where less than this share of the smoothing kernel has data
 
 isotherms:
   step_f: 0.5
+  min_length_km: 5.0 # drop shorter contour pieces (speckle)
 
 display:
-  sst_range_f: [52, 66]
+  # Default SST colour range (°F) by month of the run, Jan..Dec. From MUR monthly means for the
+  # region 2019–2025 (2nd–98th percentile of sea pixels, widest year, ~1 °F margin for daily
+  # extremes). The app's Fit button fits a single run instead. ADR-018.
+  sst_range_f_by_month:
+    - [50, 58] # Jan
+    - [49, 57] # Feb
+    - [48, 57] # Mar
+    - [48, 58] # Apr
+    - [48, 60] # May
+    - [50, 62] # Jun
+    - [51, 64] # Jul
+    - [54, 68] # Aug
+    - [55, 70] # Sep
+    - [54, 67] # Oct
+    - [52, 64] # Nov
+    - [51, 60] # Dec
   chl_range_mg_m3: [0.05, 10.0] # log scale
 
 publish:

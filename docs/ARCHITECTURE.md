@@ -61,7 +61,7 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
    - Nearest-neighbour for SST passes; bilinear for coarse fields (altimetry, 9 km chlorophyll). A land mask (from MUR's mask or GSHHG) goes with the grid.
 3. **Quality filter** — use the provider's quality flags: ACSPO `quality_level == 5` for VIIRS/GOES GHRSST products, and subtract `sses_bias` to reduce inter-sensor seams; `DQF == 0` if the NESDIS AWS `ABI-L2-SSTF` product is ever used; ocean-color L2 flags if raw passes are used.
 4. **Composite** — per pixel: most recent passing value within window W (24h, 72h). Outputs `sst_c`, `sst_age_h`, `sst_source` (which sensor/pass). Day vs. night passes stay labelled (skin warming on calm afternoons).
-5. **Fronts** — on the composite only (never on MUR-filled areas), on the analysis grid: Gaussian smoothing with σ in km (config; normalized/masked convolution so land and cloud edges don't leak) → Sobel gradient → |∇T| in °C/km → threshold (config) → skeletonize → drop segments < min length → vectors. Gradients that cross a seam (a different `sst_source`, or an age jump > config) are suppressed. Isotherms via contouring at configured °F steps.
+5. **Fronts** (`fronts.py`, ADR-016) — on the analysis grid, never on MUR. For **each scene**: drop `edge_erode_px` along cloud/coast edges → Gaussian smoothing with σ in km (normalized/masked convolution; no gradient where < `min_weight` of the kernel has data) → central-difference gradient in °C/km. Then a **gradient composite**: each pixel takes the gradient of the newest scene where it was usable (same head start as step 4), so composite seams can't create breaks. → non-max suppression → hysteresis threshold (`gradient_threshold`, continued down to `hysteresis_low_frac` × it) → skeleton → trace polylines → drop pieces < `min_length_km`. Each line carries `length_km`, mean/max `grad_c_km` and `dt_c` (warm minus cold side, ±max(3σ, 4 km) along the normal). Isotherms: marching squares on the smoothed SST composite every `isotherms.step_f` °F (whole degrees `major`). Both → GeoJSON per window.
 6. **Render**
    - **Value grids** for every scalar layer, on the display grid: int16 scaled binary + JSON header (scale, offset, nodata, bbox, mercator row edges), stored gzip-encoded (ADR-007, ADR-010). The client colors them and reads tapped values from the same file.
    - Vector layers (fronts, isotherms, currents) → GeoJSON (small for one region). Vector PMTiles/tippecanoe only if a layer gets too big.
@@ -72,10 +72,10 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 manifest.json                         # small, short cache TTL (60s)
 runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run gets a new folder
   sst_24h.grid.bin  sst_24h.grid.json      # .bin uploaded with Content-Encoding: gzip
-  sst_24h_age.grid.bin  sst_24h_source.grid.bin  sst_72h.grid.bin ...
-  fronts_24h.geojson   isotherms_24h.geojson
-  chl_gapfilled.grid.bin  chl_obs.grid.bin ...
-  currents_hfr.json   ssh.grid.bin   mur_bg.grid.bin
+  sst_24h_age.grid.*  sst_24h_source.grid.*  sst_72h.grid.* ...  mur_bg.grid.*
+  fronts_24h.geojson  isotherms_24h.geojson  fronts_72h.geojson ...  # gzip, Content-Encoding: gzip
+  chl_gapfilled.grid.*  chl_interp.grid.*
+  currents_hfr.json   ssh.grid.bin           # Phase 4
 ```
 Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 
@@ -111,7 +111,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
   ]
 }
 ```
-A failed layer group appears under its group name (`sst`, `chl`) with `status: missing`. `range` is the 2nd–98th percentile over open sea; `clear_frac` is the share of open-sea cells (MUR mask minus `exclude_water`) with data. Runs are newest first; `published` drives pruning.
+Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead of `grid`/`header`, plus `features`, `window_h`, `data_time` (fronts also `total_km`, `method`, `params`). SST entries also carry `scenes` (per source), `newest` (per source), `granules_found`, and `source_errors` when a source failed but others delivered. A failed layer group appears under its group name (`sst`, `chl`, `mur`) with `status: missing`. `range` is the 2nd–98th percentile over open sea; `clear_frac` is the share of open-sea cells (MUR mask minus `exclude_water`) with data. Runs are newest first; `published` drives pruning.
 
 ## Frontend
 - MapLibre GL JS, plain TypeScript, Vite build. (`pmtiles` only if the base map uses it.)

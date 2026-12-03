@@ -4,10 +4,22 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // import it explicitly as an asset URL; without this the map stays blank.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "./style.css";
-import { buildLut, colorize, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
-import { cToF, formatAgo, formatChl, formatLatLon, formatTime, parseRunLabel } from "./lib/format";
-import { fetchManifest, okLayer, type Manifest, type Run } from "./lib/manifest";
+import { buildLut, colorize, fadeByAge, mute, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
+import {
+  cToF,
+  formatAgo,
+  formatBreak,
+  formatChl,
+  formatLatLon,
+  formatScenes,
+  formatTime,
+  parseRunLabel,
+  sourceName,
+} from "./lib/format";
+import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
+import { restoreRange, runMonth, saveRange, seasonalRange, type Range } from "./lib/scale";
+import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -22,34 +34,41 @@ const STALE_MS = 12 * 3600_000;
 const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
 type LayerKey = "sst" | "chl";
+type Window = 24 | 72;
+type Overlay = "fronts" | "iso" | "mur" | "fade";
 
 interface LayerDef {
-  grid: string; // layer name in the manifest
+  grid: (w: Window) => string; // layer name in the manifest
   units: string;
   ramp: Ramp;
   log: boolean;
   toDisplay: (v: number) => number; // stored units → display units
-  defaultRange: [number, number];
+  defaultRange: (run: Run | null) => Range; // display units
+  season: (run: Run | null) => string; // a saved user range applies only within its season
   fit: (lo: number, hi: number) => [number, number]; // round a fitted range (display units)
 }
 
+const SST_FALLBACK_F: Range = [50, 66];
+
 const LAYERS: Record<LayerKey, LayerDef> = {
   sst: {
-    grid: "sst_24h",
+    grid: (w) => `sst_${w}h`,
     units: "°F",
     ramp: turbo,
     log: false,
     toDisplay: cToF,
-    defaultRange: __DISPLAY__.sst_range_f,
+    defaultRange: (run) => seasonalRange(__DISPLAY__.sst_range_f_by_month, run?.t, SST_FALLBACK_F),
+    season: (run) => String((run && runMonth(run.t)) ?? "none"),
     fit: (lo, hi) => [Math.floor(lo * 2) / 2, Math.ceil(hi * 2) / 2],
   },
   chl: {
-    grid: "chl_gapfilled",
+    grid: () => "chl_gapfilled",
     units: "mg/m³",
     ramp: viridis,
     log: true,
     toDisplay: (v) => v,
-    defaultRange: __DISPLAY__.chl_range_mg_m3,
+    defaultRange: () => __DISPLAY__.chl_range_mg_m3,
+    season: () => "all",
     fit: (lo, hi) => [Number(lo.toPrecision(2)), Number(hi.toPrecision(2))],
   },
 };
@@ -58,6 +77,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const el = {
   panel: $("panel"),
   collapse: $<HTMLButtonElement>("collapse"),
+  window: $("window"),
   run: $<HTMLSelectElement>("run"),
   older: $<HTMLButtonElement>("older"),
   newer: $<HTMLButtonElement>("newer"),
@@ -70,22 +90,47 @@ const el = {
   reset: $<HTMLButtonElement>("reset"),
   status: $("status"),
   banner: $("banner"),
+  overlays: {
+    fronts: $<HTMLInputElement>("ov-fronts"),
+    iso: $<HTMLInputElement>("ov-iso"),
+    mur: $<HTMLInputElement>("ov-mur"),
+    fade: $<HTMLInputElement>("ov-fade"),
+  } as Record<Overlay, HTMLInputElement>,
 };
 
 const state = {
   manifest: null as Manifest | null,
   runIndex: 0,
   layer: "sst" as LayerKey | "none",
+  window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
+  overlays: { fronts: true, iso: false, mur: true, fade: true } as Record<Overlay, boolean>,
   scales: {} as Record<LayerKey, Scale>,
+  scaleSeason: {} as Partial<Record<LayerKey, string>>, // season the current scale belongs to
   current: null as ValueGrid | null, // grid shown on the map
+  age: null as ValueGrid | null, // its age grid (SST only), for fading
+  mur: null as ValueGrid | null, // background under SST
   token: 0, // guards against out-of-order loads
 };
 
-for (const key of Object.keys(LAYERS) as LayerKey[]) {
-  const d = LAYERS[key];
-  const saved = localStorage.getItem(`scale.${key}`);
-  const [min, max] = saved ? (JSON.parse(saved) as [number, number]) : d.defaultRange;
-  state.scales[key] = { min, max, log: d.log };
+/** Use the user's range saved for this run's season, else the seasonal default. */
+function syncScales(run: Run | null): void {
+  for (const key of Object.keys(LAYERS) as LayerKey[]) {
+    const d = LAYERS[key];
+    const season = d.season(run);
+    if (state.scaleSeason[key] === season && state.scales[key]) continue;
+    const [min, max] = restoreRange(localStorage.getItem(`scale.${key}`), season) ?? d.defaultRange(run);
+    state.scales[key] = { min, max, log: d.log };
+    state.scaleSeason[key] = season;
+  }
+}
+syncScales(null);
+for (const k of Object.keys(state.overlays) as Overlay[]) {
+  const saved = localStorage.getItem(`overlay.${k}`);
+  if (saved != null) state.overlays[k] = saved === "1";
+  el.overlays[k].checked = state.overlays[k];
+}
+for (const input of document.querySelectorAll<HTMLInputElement>('input[name="window"]')) {
+  input.checked = Number(input.value) === state.window;
 }
 
 // --- Map ---------------------------------------------------------------------------------------
@@ -103,13 +148,17 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 // maxZoom: show where you are among the fishing grounds, not the street you're on.
 map.addControl(
-  new maplibregl.GeolocateControl({ trackUserLocation: true, fitBoundsOptions: { maxZoom: 9 } }),
+  new maplibregl.GeolocateControl({
+    trackUserLocation: true,
+    fitBoundsOptions: { maxZoom: 9 },
+  }),
   "top-right",
 );
 map.addControl(new maplibregl.ScaleControl({ unit: "nautical" }), "bottom-left");
 
 // State for the browser smoke test (scripts/smoke.mjs) and debugging:
-// <html data-map-state="loading|loaded|error" data-data-state="loading|loaded|error">.
+// <html data-map-state="loading|loaded|error" data-data-state="loading|loaded|error"
+//  data-fronts="<number of front lines drawn>">.
 const root = document.documentElement;
 root.dataset.mapState = "loading";
 root.dataset.dataState = "loading";
@@ -120,35 +169,151 @@ map.on("error", (e) => {
 
 const mapReady = new Promise<void>((resolve) => map.on("load", () => resolve()));
 
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+
 map.on("load", () => {
   new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 })
     .setLngLat([home_port.lon, home_port.lat])
     .setPopup(new maplibregl.Popup().setText(home_port.name))
     .addTo(map);
+  addVectorLayers();
   if (root.dataset.mapState !== "error") root.dataset.mapState = "loaded";
 });
 
-// --- Grids ---------------------------------------------------------------------------------------
+function firstSymbolLayer(): string | undefined {
+  return map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+}
+
+/** Isotherms and fronts go above the colour layers but under the base map's place labels. */
+function addVectorLayers(): void {
+  const below = firstSymbolLayer();
+  map.addSource("isotherms", { type: "geojson", data: EMPTY });
+  map.addSource("fronts", { type: "geojson", data: EMPTY });
+  map.addLayer(
+    {
+      id: "iso-minor",
+      type: "line",
+      source: "isotherms",
+      minzoom: 8,
+      filter: ["!", ["get", "major"]],
+      paint: {
+        "line-color": "#1d2b33",
+        "line-opacity": 0.45,
+        "line-width": 0.6,
+      },
+    },
+    below,
+  );
+  map.addLayer(
+    {
+      id: "iso-major",
+      type: "line",
+      source: "isotherms",
+      filter: ["get", "major"],
+      paint: {
+        "line-color": "#1d2b33",
+        "line-opacity": 0.6,
+        "line-width": 1.1,
+      },
+    },
+    below,
+  );
+  map.addLayer(
+    {
+      id: "fronts-casing",
+      type: "line",
+      source: "fronts",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-opacity": 0.85,
+        "line-width": ["interpolate", ["linear"], ["coalesce", ["get", "grad_c_km"], 0.15], 0.15, 4, 0.4, 6],
+      },
+    },
+    below,
+  );
+  map.addLayer(
+    {
+      id: "fronts",
+      type: "line",
+      source: "fronts",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#111111",
+        "line-width": ["interpolate", ["linear"], ["coalesce", ["get", "grad_c_km"], 0.15], 0.15, 1.8, 0.4, 3.5],
+      },
+    },
+    below,
+  );
+  // Labels need the base style's glyphs (the smoke test's stub style has none).
+  if (map.getStyle().glyphs) {
+    map.addLayer({
+      id: "iso-labels",
+      type: "symbol",
+      source: "isotherms",
+      filter: ["get", "major"],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 300,
+        "text-field": ["concat", ["to-string", ["get", "temp_f"]], "°"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+      },
+      paint: {
+        "text-color": "#1d2b33",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5,
+      },
+    });
+  }
+}
+
+// --- Data loading --------------------------------------------------------------------------------
 
 const gridCache = new Map<string, Promise<ValueGrid>>();
+const vectorCache = new Map<string, Promise<FeatureCollection>>();
+
+function cached<T>(cache: Map<string, Promise<T>>, url: string, load: () => Promise<T>): Promise<T> {
+  let p = cache.get(url);
+  if (!p) {
+    p = load();
+    p.catch(() => cache.delete(url)); // let a later attempt retry
+    cache.set(url, p);
+    while (cache.size > 24) cache.delete(cache.keys().next().value!);
+  }
+  return p;
+}
 
 function loadGrid(run: Run, layer: string): Promise<ValueGrid> | null {
   const e = okLayer(run, layer);
   if (!e) return null;
   const url = new URL(e.grid!, DATA_BASE).href;
-  let p = gridCache.get(url);
-  if (!p) {
-    p = fetchGrid(url, new URL(e.header!, DATA_BASE).href);
-    p.catch(() => gridCache.delete(url)); // let a later attempt retry
-    gridCache.set(url, p);
-    while (gridCache.size > 24) gridCache.delete(gridCache.keys().next().value!);
-  }
-  return p;
+  return cached(gridCache, url, () => fetchGrid(url, new URL(e.header!, DATA_BASE).href));
 }
 
-const canvas = document.createElement("canvas");
+function loadVector(run: Run, layer: string): Promise<FeatureCollection> | null {
+  const e = okVector(run, layer);
+  if (!e) return null;
+  const url = new URL(e.geojson!, DATA_BASE).href;
+  return cached(vectorCache, url, () => fetchGeoJSON(url));
+}
 
-function imageCoords(g: ValueGrid): [[number, number], [number, number], [number, number], [number, number]] {
+/** Resolves to null instead of rejecting: optional layers must not block the main one. */
+async function optional<T>(p: Promise<T> | null, what: string): Promise<T | null> {
+  if (!p) return null;
+  try {
+    return await p;
+  } catch (e) {
+    console.warn(`${what} failed to load:`, e);
+    return null;
+  }
+}
+
+// --- Drawing -------------------------------------------------------------------------------------
+
+type Corners = [[number, number], [number, number], [number, number], [number, number]];
+
+function imageCoords(g: ValueGrid): Corners {
   const [w, s, e, n] = g.header.bbox;
   return [
     [w, n],
@@ -158,68 +323,138 @@ function imageCoords(g: ValueGrid): [[number, number], [number, number], [number
   ];
 }
 
-function firstSymbolLayer(): string | undefined {
-  return map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+const canvases: Record<string, HTMLCanvasElement> = {};
+
+/** Put RGBA pixels for grid `g` into image layer `id` (created on first use, below `before`). */
+function setImage(id: string, g: ValueGrid, paint: (rgba: Uint8ClampedArray) => void, before?: string): void {
+  const canvas = (canvases[id] ??= document.createElement("canvas"));
+  const { width, height } = g.header;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(width, height);
+  paint(img.data);
+  ctx.putImageData(img, 0, 0);
+  const url = canvas.toDataURL();
+  const src = map.getSource(id) as maplibregl.ImageSource | undefined;
+  if (src) {
+    src.updateImage({ url, coordinates: imageCoords(g) });
+  } else {
+    map.addSource(id, { type: "image", url, coordinates: imageCoords(g) });
+    map.addLayer(
+      {
+        id,
+        type: "raster",
+        source: id,
+        paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+      },
+      before,
+    );
+  }
+  map.setLayoutProperty(id, "visibility", "visible");
+}
+
+function hide(id: string): void {
+  if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
+}
+
+/** Lowest of our vector layers, so rasters always sit under the lines. */
+function vectorFloor(): string | undefined {
+  return map.getLayer("iso-minor") ? "iso-minor" : firstSymbolLayer();
 }
 
 function draw(): void {
   const g = state.current;
   if (!g || state.layer === "none") return;
   const def = LAYERS[state.layer];
-  const { width, height } = g.header;
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d")!;
-  const img = ctx.createImageData(width, height);
-  colorize(g.values, def.toDisplay, state.scales[state.layer], buildLut(def.ramp), img.data);
-  ctx.putImageData(img, 0, 0);
-  const url = canvas.toDataURL();
-  const src = map.getSource("data") as maplibregl.ImageSource | undefined;
-  if (src) {
-    src.updateImage({ url, coordinates: imageCoords(g) });
-  } else {
-    map.addSource("data", { type: "image", url, coordinates: imageCoords(g) });
-    map.addLayer(
-      {
-        id: "data",
-        type: "raster",
-        source: "data",
-        paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+  const scale = state.scales[state.layer];
+  const lut = buildLut(def.ramp);
+  setImage(
+    "data",
+    g,
+    (rgba) => {
+      colorize(g.values, def.toDisplay, scale, lut, rgba);
+      if (state.layer === "sst" && state.overlays.fade && state.age) {
+        fadeByAge(rgba, state.age.values, state.window);
+      }
+    },
+    vectorFloor(),
+  );
+  const mur = state.mur;
+  if (state.layer === "sst" && state.overlays.mur && mur) {
+    setImage(
+      "mur",
+      mur,
+      (rgba) => {
+        colorize(mur.values, def.toDisplay, scale, lut, rgba);
+        mute(rgba, 0.6, 225, mur.header.width);
       },
-      firstSymbolLayer(), // under place labels
+      "data",
     );
+  } else {
+    hide("mur");
   }
-  map.setLayoutProperty("data", "visibility", "visible");
+}
+
+function setVectors(id: "fronts" | "isotherms", fc: FeatureCollection | null): void {
+  (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(fc ?? EMPTY);
 }
 
 async function show(): Promise<void> {
   const token = ++state.token;
   const run = currentRun();
+  syncScales(run);
   updateStatus();
   updateLegend();
-  if (state.layer === "none" || !run) {
-    if (map.getLayer("data")) map.setLayoutProperty("data", "visibility", "none");
-    return;
+  el.window.classList.toggle("hidden", state.layer === "chl");
+  if (!run) return;
+
+  const w = state.window;
+  const vectors = Promise.all([
+    state.overlays.fronts ? optional(loadVector(run, `fronts_${w}h`), "fronts") : null,
+    state.overlays.iso ? optional(loadVector(run, `isotherms_${w}h`), "isotherms") : null,
+  ]);
+
+  if (state.layer === "none") {
+    hide("data");
+    hide("mur");
+  } else {
+    const p = loadGrid(run, LAYERS[state.layer].grid(w));
+    if (!p) {
+      state.current = null;
+      hide("data");
+      hide("mur");
+    } else {
+      const isSst = state.layer === "sst";
+      try {
+        const [g, age, mur] = await Promise.all([
+          p,
+          isSst && state.overlays.fade ? optional(loadGrid(run, `sst_${w}h_age`), "age") : null,
+          isSst && state.overlays.mur ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
+        ]);
+        await mapReady;
+        if (token !== state.token) return;
+        state.current = g;
+        state.age = age;
+        state.mur = mur;
+        draw();
+        root.dataset.dataState = "loaded";
+      } catch (e) {
+        if (token !== state.token) return;
+        root.dataset.dataState = "error";
+        console.error("grid load failed:", e);
+        el.status.textContent = `Couldn't load this layer: ${(e as Error).message}`;
+      }
+    }
   }
-  const p = loadGrid(run, LAYERS[state.layer].grid);
-  if (!p) {
-    state.current = null;
-    if (map.getLayer("data")) map.setLayoutProperty("data", "visibility", "none");
-    return;
-  }
-  try {
-    const g = await p;
-    await mapReady;
-    if (token !== state.token) return;
-    state.current = g;
-    draw();
-    root.dataset.dataState = "loaded";
-  } catch (e) {
-    if (token !== state.token) return;
-    root.dataset.dataState = "error";
-    console.error("grid load failed:", e);
-    el.status.textContent = `Couldn't load this layer: ${(e as Error).message}`;
-  }
+
+  const [fronts, iso] = await vectors;
+  await mapReady;
+  if (token !== state.token) return;
+  setVectors("fronts", fronts);
+  setVectors("isotherms", iso);
+  root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
+  if (state.layer === "none") root.dataset.dataState = "loaded";
 }
 
 // --- Panel ---------------------------------------------------------------------------------------
@@ -254,14 +489,20 @@ function updateStatus(): void {
   const lines: string[] = [];
   const runTime = parseRunLabel(run.t);
   lines.push(`Run ${formatTime(runTime)}`);
+  const w = state.window;
   if (state.layer === "sst") {
-    const e = okLayer(run, "sst_24h");
+    const e = okLayer(run, `sst_${w}h`);
     if (e) {
       const scene = e.data_time ? formatTime(new Date(e.data_time)) : "?";
       const clear = e.clear_frac != null ? `, ${Math.round(e.clear_frac * 100)}% clear` : "";
-      lines.push(`GOES-18, newest clear pixel in ${e.window_h ?? 24} h. Newest scene ${scene}${clear}.`);
+      const scenes =
+        e.scenes && typeof e.scenes === "object" ? formatScenes(e.scenes as Record<string, number>) : "GOES-18";
+      const failed = e.source_errors ? ` (missing: ${Object.keys(e.source_errors).map(sourceName).join(", ")})` : "";
+      lines.push(`Newest clear pixel in ${e.window_h ?? w} h from ${scenes}${failed}. Newest ${scene}${clear}.`);
+      const fr = okVector(run, `fronts_${w}h`);
+      if (fr && typeof fr.features === "number") lines.push(`${fr.features} temperature breaks.`);
     } else {
-      lines.push(`Water temp not available in this run${errorOf(run, "sst")}.`);
+      lines.push(`Water temp (${w} h) not available in this run${errorOf(run, "sst")}.`);
     }
   } else if (state.layer === "chl") {
     const e = okLayer(run, "chl_gapfilled");
@@ -313,7 +554,8 @@ function setScale(min: number, max: number): void {
   const s = state.scales[state.layer];
   s.min = min;
   s.max = max;
-  localStorage.setItem(`scale.${state.layer}`, JSON.stringify([min, max]));
+  const season = LAYERS[state.layer].season(currentRun());
+  localStorage.setItem(`scale.${state.layer}`, saveRange([min, max], season));
   updateLegend();
   draw();
 }
@@ -329,19 +571,36 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name="lay
     void show();
   });
 }
+for (const input of document.querySelectorAll<HTMLInputElement>('input[name="window"]')) {
+  input.addEventListener("change", () => {
+    state.window = Number(input.value) === 72 ? 72 : 24;
+    localStorage.setItem("window", String(state.window));
+    closePopup();
+    void show();
+  });
+}
+for (const k of Object.keys(el.overlays) as Overlay[]) {
+  el.overlays[k].addEventListener("change", () => {
+    state.overlays[k] = el.overlays[k].checked;
+    localStorage.setItem(`overlay.${k}`, state.overlays[k] ? "1" : "0");
+    void show();
+  });
+}
 el.run.addEventListener("change", () => setRun(Number(el.run.value)));
 el.older.addEventListener("click", () => setRun(state.runIndex + 1));
 el.newer.addEventListener("click", () => setRun(state.runIndex - 1));
 el.min.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.max.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.reset.addEventListener("click", () => {
-  if (state.layer !== "none") setScale(...LAYERS[state.layer].defaultRange);
+  if (state.layer === "none") return;
+  setScale(...LAYERS[state.layer].defaultRange(currentRun()));
+  localStorage.removeItem(`scale.${state.layer}`); // the default follows the season, so don't pin it
 });
 el.fit.addEventListener("click", () => {
   const run = currentRun();
   if (state.layer === "none" || !run) return;
   const def = LAYERS[state.layer];
-  const range = okLayer(run, def.grid)?.range;
+  const range = okLayer(run, def.grid(state.window))?.range;
   if (range) setScale(...def.fit(def.toDisplay(range[0]), def.toDisplay(range[1])));
 });
 
@@ -353,17 +612,33 @@ function closePopup(): void {
   popup = null;
 }
 
+const TAP_TOLERANCE_PX = 14;
+
 map.on("click", async (ev) => {
   const run = currentRun();
   if (!run) return;
   const { lng, lat } = ev.lngLat;
-  const names = ["sst_24h", "sst_24h_age", "chl_gapfilled", "chl_interp"];
+  const w = state.window;
+  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", "chl_interp", "mur_bg"];
   const grids = await Promise.allSettled(names.map((n) => loadGrid(run, n) ?? Promise.reject(new Error("n/a"))));
   const at = (i: number) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
-  const [sst, age, chl, interp] = names.map((_, i) => at(i));
+  const [sst, age, src, chl, interp, mur] = names.map((_, i) => at(i));
+  const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
+  const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
+
+  const { x, y } = ev.point;
+  const near = map.getLayer("fronts")
+    ? map.queryRenderedFeatures(
+        [
+          [x - TAP_TOLERANCE_PX, y - TAP_TOLERANCE_PX],
+          [x + TAP_TOLERANCE_PX, y + TAP_TOLERANCE_PX],
+        ],
+        { layers: ["fronts"] },
+      )
+    : [];
 
   const div = document.createElement("div");
   div.className = "readout";
@@ -375,16 +650,21 @@ map.on("click", async (ev) => {
   line(`<span class="pos">${formatLatLon(lat, lng)}</span>`);
   if (!Number.isNaN(sst)) {
     const seen = new Date(parseRunLabel(run.t).getTime() - age * 3600_000);
+    const by = Number.isNaN(src) ? "" : ` by ${sourceName(codes[String(src)] ?? String(src))}`;
     line(`<span class="big">${cToF(sst).toFixed(1)} °F</span> <span class="dim">(${sst.toFixed(1)} °C)</span>`);
-    line(`<span class="dim">seen ${formatTime(seen, false)}, ${formatAgo(Date.now() - seen.getTime())}</span>`);
+    line(`<span class="dim">seen ${formatTime(seen, false)}${by}, ${formatAgo(Date.now() - seen.getTime())}</span>`);
   } else {
-    line(`<span class="dim">Water temp: no clear view in 24 h</span>`);
+    line(`<span class="dim">Water temp: no clear view in ${w} h</span>`);
+    if (!Number.isNaN(mur)) {
+      line(`<span class="dim">MUR estimate ${cToF(mur).toFixed(1)} °F (smoothed analysis)</span>`);
+    }
   }
+  if (near.length) line(`Break here: ${formatBreak(near[0].properties ?? {})}`);
   if (!Number.isNaN(chl)) {
     line(`Chl ${formatChl(chl)} mg/m³${interp === 1 ? ' <span class="dim">(gap-filled)</span>' : ""}`);
   }
   closePopup();
-  popup = new maplibregl.Popup({ maxWidth: "240px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);
+  popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);
 });
 
 // --- Start ---------------------------------------------------------------------------------------

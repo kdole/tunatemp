@@ -7,8 +7,8 @@ least one SST group succeeded (ARCHITECTURE §Failure handling).
 
 from __future__ import annotations
 
+import gzip
 import json
-import os
 import time
 import traceback
 from collections.abc import Callable
@@ -18,31 +18,9 @@ from typing import Any
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
 from tunatemp.grid import display_grid, open_sea_mask
-from tunatemp.layers import GROUPS, Context, Layer
+from tunatemp.layers import GROUPS, Context, Layer, Vector
 from tunatemp.publish import Store, publish_run
-
-BACKOFF_S = (10, 30)
-
-
-def log(msg: str, level: str = "info") -> None:
-    # In GitHub Actions, warnings/errors become annotations on the run page.
-    if level != "info" and os.environ.get("GITHUB_ACTIONS"):
-        print(f"::{level}::{msg}", flush=True)
-    else:
-        print(msg if level == "info" else f"{level.upper()}: {msg}", flush=True)
-
-
-def with_retries(fn: Callable[[], Any], attempts: int = 3, sleep=time.sleep) -> Any:
-    for i in range(attempts):
-        try:
-            return fn()
-        except Exception as e:  # noqa: BLE001 — any source failure is retried, then reported
-            if i == attempts - 1:
-                raise
-            wait = BACKOFF_S[min(i, len(BACKOFF_S) - 1)]
-            log(f"  attempt {i + 1} failed ({type(e).__name__}: {e}); retrying in {wait}s")
-            sleep(wait)
-    raise AssertionError("unreachable")
+from tunatemp.util import log, with_retries
 
 
 def run(
@@ -50,7 +28,7 @@ def run(
     at: datetime,
     store: Store,
     groups: list[str] | None = None,
-    group_fns: dict[str, tuple[Callable[[Context], list[Layer]], bool]] | None = None,
+    group_fns: dict[str, tuple[Callable[[Context], list[Layer | Vector]], bool]] | None = None,
     attempts: int = 3,
     sleep=time.sleep,
 ) -> int:
@@ -68,7 +46,7 @@ def run(
     except Exception as e:  # noqa: BLE001 — the mask only feeds statistics
         log(f"open-sea mask unavailable ({e}); skipping clear_frac/range", "warning")
         sea = None
-    ctx = Context(cfg=cfg, at=at, grid=grid, sea=sea)
+    ctx = Context(cfg=cfg, at=at, grid=grid, sea=sea, attempts=attempts, sleep=sleep)
     log(f"run {at:%Y-%m-%dT%HZ}: grid {grid.width}x{grid.height}, groups {names}")
 
     files: dict[str, tuple[bytes, str, str | None]] = {}
@@ -77,15 +55,31 @@ def run(
     for name in names:
         fn, is_sst = group_fns[name]
         g0 = time.monotonic()
+        tries = 1 if getattr(fn, "retries_inside", False) else attempts
         try:
-            layers = with_retries(lambda fn=fn: fn(ctx), attempts=attempts, sleep=sleep)
+            layers = with_retries(lambda fn=fn: fn(ctx), attempts=tries, sleep=sleep)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            log(f"{name}: FAILED after {attempts} attempts: {type(e).__name__}: {e}", "warning")
+            log(f"{name}: FAILED after {tries} attempt(s): {type(e).__name__}: {e}", "warning")
             entries[name] = {"status": "missing", "error": f"{type(e).__name__}: {e}"[:300]}
             continue
         sst_ok |= is_sst
         for layer in layers:
+            if isinstance(layer, Vector):
+                body = json.dumps(layer.geojson, separators=(",", ":")).encode()
+                data = gzip.compress(body, compresslevel=9, mtime=0)
+                files[f"{layer.name}.geojson"] = (data, "application/geo+json", "gzip")
+                entries[layer.name] = {
+                    "status": "ok",
+                    "group": name,
+                    "geojson": f"{{prefix}}{layer.name}.geojson",
+                    **layer.meta,
+                }
+                log(
+                    f"{name}: {layer.name} {layer.meta.get('features')} features, "
+                    f"{len(data) / 1024:.0f} KB"
+                )
+                continue
             data, header = vg.encode(layer.values, layer.enc, grid, {"layer": layer.name})
             header.update(layer.meta)
             files[f"{layer.name}.grid.bin"] = (data, "application/octet-stream", "gzip")

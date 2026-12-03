@@ -51,8 +51,10 @@ class Encoding:
         return v
 
 
-# Ranges: SST −17.8…47.8 °C at 0.001 °C; age 0…327 h at 0.01 h; chl 10^±32 mg/m³ at 0.23 %.
+# Ranges: SST −17.8…47.8 °C at 0.001 °C (coarse: 0.01 °C); age 0…327 h at 0.01 h;
+# chl 10^±32 mg/m³ at 0.23 %.
 SST_C = Encoding(scale=0.001, offset=15.0, units="degC")
+SST_C_COARSE = Encoding(scale=0.01, offset=15.0, units="degC")  # smooth backgrounds (MUR)
 AGE_H = Encoding(scale=0.01, offset=0.0, units="h")
 CHL = Encoding(scale=0.001, offset=0.0, units="mg m-3", transform="log10")
 FLAG = Encoding(scale=1.0, offset=0.0, units="1")

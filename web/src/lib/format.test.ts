@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cToF, formatAgo, formatChl, formatLatLon, parseRunLabel } from "./format";
+import { cToF, formatAgo, formatBreak, formatChl, formatLatLon, formatScenes, parseRunLabel, sourceName } from "./format";
 
 describe("format", () => {
   it("converts and formats", () => {
@@ -10,5 +10,17 @@ describe("format", () => {
     expect(formatAgo(20 * 60_000)).toBe("20 min ago");
     expect(formatChl(0.234)).toBe("0.23");
     expect(parseRunLabel("2026-12-03T14Z").toISOString()).toBe("2026-12-03T14:00:00.000Z");
+  });
+});
+
+describe("composite and break wording", () => {
+  it("names sources", () => {
+    expect(sourceName("n21")).toBe("NOAA-21");
+    expect(formatScenes({ goes18: 24, n20: 1, n21: 3 })).toBe("GOES-18 24 h, NOAA-20 1 pass, NOAA-21 3 passes");
+  });
+  it("formats a break in °F and °F per nautical mile", () => {
+    // 0.15 °C/km = 0.27 °F/km = 0.5 °F/nm
+    expect(formatBreak({ dt_c: -0.8, grad_c_km: 0.15 })).toBe("1.4 °F break, 0.5 °F/nm");
+    expect(formatBreak({})).toBe("temperature break");
   });
 });

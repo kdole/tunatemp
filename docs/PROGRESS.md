@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-03 (Phase 2)_
+_Last updated: 2026-12-03 (Phase 3 built, not yet deployed)_
 
 ## Done
 - Data landscape surveyed; architecture chosen (Actions → R2 → GitHub Pages). See DECISIONS ADR-001…009.
@@ -20,30 +20,32 @@ _Last updated: 2026-12-03 (Phase 2)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 2 built (2026-12-03)** — tunatemp.com shows live data:
-  - Loads `manifest.json` from data.tunatemp.com (`?data=<url>` overrides, e.g. a local `tunatemp run --out` folder served over HTTP).
-  - Layers: water temp (`sst_24h`, turbo, °F) / chlorophyll (`chl_gapfilled`, viridis, log) / off. Run picker (◀ select ▶). Colour range inputs + Fit (this run's 2–98 %) + Reset; saved in localStorage.
-  - Tap → position (deg + decimal minutes), °F (°C), when the pixel was seen, chlorophyll (+ "gap-filled").
-  - Banner if the manifest is > 12 h old. Panel collapses on phones. Geolocate button.
-  - Tests: vitest unit tests (decode, Mercator cell lookup, colours, formatting); smoke test now serves a synthetic manifest + grids, taps the map and checks the readout. `npm run smoke -- --live --screenshot x.png` checks against real data.
-  - Base map decision: ADR-015 (OpenFreeMap positron).
-- **Phase 1 built (2026-12-03)**: `tunatemp run` publishes `sst_24h`, `sst_24h_age`, `chl_gapfilled`, `chl_interp` + `manifest.json` to R2; `pipeline.yml` hourly at :10. Manual Actions run OK (25 s). **First scheduled run not yet seen** (new GitHub schedules can take a while to start).
-- Phase 0 complete: sources verified (data-sources.md), latency → ADR-014 hourly, reference days in `pipeline/reference_days.yaml`.
+- **Phase 3 built locally (2026-12-03), not yet committed/deployed.** Needs a commit + push (Pages deploys the web app; `pipeline.yml` picks up the new pipeline on its next run).
+  - Pipeline `sst` group: every GOES-18 hour (ERDDAP) + every VIIRS N20/N21 L3U granule (PO.DAAC, whole-granule downloads, ADR-017) in 72 h → `composite.py` newest-clear per pixel for 24 h and 72 h → `sst_<W>h`, `_age`, `_source` grids (open sea only) + `fronts_<W>h` / `isotherms_<W>h` GeoJSON (gzip). Each source retries on its own; the group publishes if any source delivered (`source_errors` in the manifest otherwise).
+  - Fronts: **gradient composite** (ADR-016) — per-scene gradients, newest usable per pixel, NMS + hysteresis + skeleton + tracing. Replaced the plan's seam suppression, which lost 18–29 % of clear pixels and real fronts along VIIRS cloud edges.
+  - New `mur` group: `mur_bg` (MUR L4, open sea, 0.01 °C encoding, ~105 KB).
+  - Web: 24 h / 72 h window, overlays (Temp breaks, Isotherms with whole-°F labels, Fill gaps = hatched muted MUR, Fade old = lighten pixels > 6 h old), tap shows sensor, MUR estimate where cloudy, and "Break here: 1.4 °F break, 0.5 °F/nm".
+  - Tests: pipeline 51 (synthetic fronts, cloud holes, coastline, sensor-bias and day/night seams, older-pass fronts, moved fronts, tracing, isotherms, composite, vector publish); web 18 unit + hermetic smoke (now also checks a front is drawn and the tap names the sensor).
+  - Acceptance tool: `uv run --env-file .env python notebooks/phase3_fronts.py --days reference_days.yaml` → `pipeline/out/phase3_<day>_24h.png` (composite + both front methods + seams + clearest single VIIRS/GOES scenes with their own fronts). My read of all six days: composite breaks match the single clear passes, no fronts along source/time seams or the 37.25° N granule gap, the cloudy day publishes what VIIRS saw and nothing invented. Krishna checked the plots 2026-12-03: looks good. **Phase 3 acceptance passed.**
+  - SST colour range: seasonal default per month of the run (`display.sst_range_f_by_month`, from MUR 2019–2025 climatology), Fit fits the run, a user range is remembered for that month only (ADR-018).
+  - Timing: full `sst mur` run 35–110 s locally (72 h GOES from ERDDAP is most of it); VIIRS ~100 MB/run.
 
 ## Next
-1. Confirm scheduled pipeline runs fire hourly (Actions tab). If GitHub's cron stays unreliable, pull the Worker trigger (ADR-006) forward from Phase 6.
-2. Krishna: try it on a phone at sea-level use: is the panel too big? are °F ranges/age wording right?
-3. Phase 3 — compositing + temperature breaks: add VIIRS N20/N21 passes into `sst_24h`, 72 h window, seam-aware fronts (GeoJSON), isotherms; acceptance on `reference_days.yaml`.
+1. Commit + push Phase 3; trigger `gh workflow run pipeline.yml -R kdole/tunatemp` and check the run log (VIIRS download from Actions, timing) and tunatemp.com.
+2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
+3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
+4. Confirm scheduled pipeline runs fire hourly (still unchecked from Phase 1).
+5. Phase 4 — HF radar currents, altimetry, chlorophyll observed vs. filled.
 
-### Hand-off notes for Phase 3 (written at the end of the 2026-12-01…03 session)
-- Starting points: `layers.sst_goes` + `layers.latest_clear` (Phase 1 GOES-only composite, keep the layer names so the web app needs no change); VIIRS download/subset code in `notebooks/phase0_plots.py::viirs_best_pass` (earthaccess, kelvin, lat descending); seam/age ideas and the gradient helper in `notebooks/phase0_reference_days.py`; front parameters in `config.yaml` (`fronts:`, `composite.seam_max_age_jump_h`).
-- `grid.analysis_grid` (0.02°, ACSPO-aligned) exists but Phase 1 regrids GOES straight to the display grid; compositing and fronts should run on the analysis grid, then go to display.
-- `reference_days.yaml` days are in the `goes_west` archive; VIIRS for those dates needs earthaccess temporal search (check L3U archive coverage for summer 2025).
-- Vectors (fronts, isotherms) → GeoJSON in the run folder + a manifest entry; the web app will need a line layer for them.
-- Accepted UI nits for later: on short screens the panel can cover a tap popup near the top of the map.
+### Hand-off notes (2026-12-03)
+- Re-running an hour **replaces that hour's whole manifest entry**, so `--layers mur` alone drops the SST layers for that hour. Re-run all groups (or `sst mur` for archive dates, since CMEMS chlorophyll NRT only keeps ~3 weeks).
+- Local viewing: `tunatemp run --at … --out out/ref/x`, serve that folder with CORS (e.g. a 10-line `http.server` subclass adding `Access-Control-Allow-Origin: *`), open the app with `?data=http://127.0.0.1:<port>/`.
+- Older runs in the manifest (Phase 1/2) have no `sst_72h`/fronts; the app says "not available in this run" — they age out in 30 days.
+- ERDDAP snaps time-range ends to the nearest timestep: always filter returned times (data-sources.md).
+- Accepted UI nits for later: on short screens the panel can cover a tap popup near the top of the map; the panel is taller now (overlay row).
 
 ## Open questions
-- Display range for SST color scale by season? (Evidence: summer 2025 offshore SST exceeded 19 °C / 66 °F, so 52–66 °F saturates in late summer.)
+- ~~Display range for SST color scale by season?~~ → Seasonal defaults by month, Fit on request (ADR-018).
 - Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
 - Is this personal-only, or a possible product? (affects ADR-003)
 - ~~Public or private repo?~~ → Public (unlimited free Actions minutes; Pages works without Pro). Everything committed, including docs, is visible.

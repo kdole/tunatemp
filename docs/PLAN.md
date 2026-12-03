@@ -48,18 +48,18 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - [x] Vite + MapLibre; base map: OpenFreeMap positron (ADR-015)
 - [x] Load the manifest; color value grids in the client (canvas → MapLibre image source); layer toggles (SST, chl); time picker for available timestamps
 - [x] Tap → temperature in °F and chlorophyll at that point; show the age of the data
-- [x] Color scale fitted to the region (e.g. 52–66 °F), adjustable by the user (re-colored in the client)
+- [x] Color scale fitted to the region (seasonal default by month, ADR-018), adjustable by the user (re-colored in the client)
 - [x] `pages.yml` deploy; custom domain tunatemp.com with HTTPS
 - **Done when:** the latest SST and chlorophyll can be read on a phone at tunatemp.com.
 
 ### Phase 3 — Cloud-free compositing and temperature breaks (the core value)
-- [ ] Composite every GOES-18 hour plus every VIIRS L3U pass from NOAA-20 and NOAA-21 (S-NPP ended 2026-11-02), with `sses_bias` subtracted
-- [ ] Composite: for each pixel, take the most recent clear, quality-passing reading within N hours (default 24, plus 72-h variant). Record source and observation time per pixel.
-- [ ] Per-pixel "last clear" age layer → UI shading/hatching where data is stale
-- [ ] Fill gaps with a muted MUR background layer (visually distinct, never mixed into the fronts)
-- [ ] Front detection **at the source's native resolution** (0.02°), smoothing σ set in km: gradient magnitude (°C/km) → threshold + minimum length. Suppress gradients across composite seams (a change of source or time) so the patchwork doesn't show up as fake breaks. Also try detecting fronts on each pass and merging the results. Cayula–Cornillon as a later improvement.
-- [ ] Isotherm contours every 0.5 °F (configurable) and the detected breaks, as GeoJSON
-- [ ] Unit tests: synthetic fronts, cloud masks, sensor-bias seams (must *not* produce a front), edge cases at the coastline
+- [x] Composite every GOES-18 hour plus every VIIRS L3U pass from NOAA-20 and NOAA-21 (S-NPP ended 2026-11-02), with `sses_bias` subtracted
+- [x] Composite: for each pixel, take the most recent clear, quality-passing reading within N hours (default 24, plus 72-h variant). Record source and observation time per pixel.
+- [x] Per-pixel "last clear" age layer → UI shading/hatching where data is stale ("Fade old": lightened after 6 h)
+- [x] Fill gaps with a muted MUR background layer (visually distinct, never mixed into the fronts)
+- [x] Front detection **at the source's native resolution** (0.02°), smoothing σ set in km: gradient magnitude (°C/km) → threshold + minimum length. Suppress gradients across composite seams (a change of source or time) so the patchwork doesn't show up as fake breaks. Also try detecting fronts on each pass and merging the results. Cayula–Cornillon as a later improvement. → Built as a *gradient composite* (per-scene gradients, newest usable per pixel), which replaced seam suppression: ADR-016.
+- [x] Isotherm contours every 0.5 °F (configurable) and the detected breaks, as GeoJSON
+- [x] Unit tests: synthetic fronts, cloud masks, sensor-bias seams (must *not* produce a front), edge cases at the coastline
 - **Done when:** on the Phase 0 summer reference days with ≥ 50% cloud, breaks match what's visible in individual clear passes, and composite seams don't make fake breaks.
 
 ### Phase 4 — "Worth adding" layers

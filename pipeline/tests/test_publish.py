@@ -6,7 +6,7 @@ import numpy as np
 
 from tunatemp import valuegrid as vg
 from tunatemp.config import load_config
-from tunatemp.layers import Layer
+from tunatemp.layers import Layer, Vector
 from tunatemp.publish import LocalStore, update_manifest
 from tunatemp.run import run, with_retries
 
@@ -54,9 +54,34 @@ def test_with_retries():
         raise AssertionError("should have raised")
 
 
+FRONTS = {
+    "type": "FeatureCollection",
+    "properties": {"window_h": 24},
+    "features": [
+        {
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": [[-124.0, 38.0], [-124.0, 38.2]]},
+            "properties": {"length_km": 22.2},
+        }
+    ],
+}
+
+
 def _fake_sst(ctx):
     v = np.full(ctx.grid.shape, 15.5)
-    return [Layer("sst_24h", v, vg.SST_C, {"data_time": "2026-12-03T12:00:00Z"})]
+    return [
+        Layer("sst_24h", v, vg.SST_C, {"data_time": "2026-12-03T12:00:00Z"}),
+        Vector("fronts_24h", FRONTS, {"window_h": 24, "features": 1}),
+    ]
+
+
+def _counted(calls):
+    def fn(ctx):
+        calls.append(1)
+        raise TimeoutError("down")
+
+    fn.retries_inside = True
+    return fn
 
 
 def _broken(ctx):
@@ -83,6 +108,19 @@ def test_run_publishes_with_a_missing_group(tmp_path, monkeypatch):
     assert np.allclose(values, 15.5)
     assert (tmp_path / sst["grid"]).read_bytes()[:2] == b"\x1f\x8b"  # stored gzip
     assert gzip.decompress((tmp_path / sst["grid"]).read_bytes())
+    fronts = r["layers"]["fronts_24h"]
+    assert fronts["status"] == "ok" and fronts["features"] == 1 and fronts["group"] == "sst"
+    assert fronts["geojson"] == r["prefix"] + "fronts_24h.geojson"
+    assert json.loads(gzip.decompress((tmp_path / fronts["geojson"]).read_bytes())) == FRONTS
+
+
+def test_group_that_retries_inside_is_called_once(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    calls: list[int] = []
+    fns = {"sst": (_fake_sst, True), "x": (_counted(calls), False)}
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    assert run(CFG, at, LocalStore(tmp_path), group_fns=fns, attempts=3, sleep=lambda s: None) == 0
+    assert len(calls) == 1
 
 
 def test_run_without_sst_publishes_nothing(tmp_path, monkeypatch):

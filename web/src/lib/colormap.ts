@@ -85,3 +85,43 @@ export function colorize(
   }
   return out;
 }
+
+/** Mute already-coloured RGBA in place: blend toward a light grey so a background layer (MUR)
+ * reads as "filler", clearly different from observed water. With `width` > 0, every
+ * `stripeEvery`-th diagonal gets `stripeAmount` instead, so the fill also looks hatched. */
+export function mute(
+  rgba: Uint8ClampedArray,
+  amount = 0.6,
+  grey = 225,
+  width = 0,
+  stripeEvery = 6,
+  stripeAmount = 0.85,
+): Uint8ClampedArray {
+  for (let i = 0, o = 0; o < rgba.length; i++, o += 4) {
+    if (rgba[o + 3] === 0) continue;
+    const stripe = width > 0 && ((i % width) + Math.floor(i / width)) % stripeEvery === 0;
+    const a = stripe ? stripeAmount : amount;
+    for (let k = 0; k < 3; k++) rgba[o + k] = rgba[o + k] * (1 - a) + grey * a;
+  }
+  return rgba;
+}
+
+/** Lighten pixels by how old they are: none up to `freshH`, then rising to `maxAmount` at
+ * `windowH` (the oldest a pixel in the composite can be). NaN age leaves the pixel alone. */
+export function fadeByAge(
+  rgba: Uint8ClampedArray,
+  ageH: Float32Array,
+  windowH: number,
+  freshH = 6,
+  maxAmount = 0.6,
+): Uint8ClampedArray {
+  const span = Math.max(windowH - freshH, 1e-6);
+  for (let i = 0; i < ageH.length; i++) {
+    const o = i * 4;
+    const a = ageH[i];
+    if (rgba[o + 3] === 0 || !(a > freshH)) continue;
+    const f = maxAmount * clamp01((a - freshH) / span);
+    for (let k = 0; k < 3; k++) rgba[o + k] = rgba[o + k] * (1 - f) + 255 * f;
+  }
+  return rgba;
+}

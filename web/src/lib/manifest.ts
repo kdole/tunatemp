@@ -6,6 +6,7 @@ export interface LayerEntry {
   group?: string;
   grid?: string;
   header?: string;
+  geojson?: string;
   units?: string;
   sources?: string[];
   data_time?: string;
@@ -43,4 +44,10 @@ export async function fetchManifest(base: string): Promise<Manifest> {
 export function okLayer(run: Run, layer: string): LayerEntry | null {
   const e = run.layers[layer];
   return e && e.status === "ok" && e.grid && e.header ? e : null;
+}
+
+/** The entry for a vector layer (`fronts_24h`, `isotherms_24h`) if it was produced; else null. */
+export function okVector(run: Run, layer: string): LayerEntry | null {
+  const e = run.layers[layer];
+  return e && e.status === "ok" && e.geojson ? e : null;
 }

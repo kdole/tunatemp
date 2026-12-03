@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLut, colorize, scalePos, turbo, viridis } from "./colormap";
+import { buildLut, colorize, fadeByAge, mute, scalePos, turbo, viridis } from "./colormap";
 
 describe("ramps", () => {
   const near = (a: number[], b: number[], tol: number) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
@@ -30,5 +30,27 @@ describe("colorize", () => {
     expect(out[3]).toBe(0);
     expect(Array.from(out.slice(4, 8))).toEqual([...turbo(0), 255]);
     expect(Array.from(out.slice(8, 12))).toEqual([...turbo(1), 255]);
+  });
+});
+
+describe("mute and fadeByAge", () => {
+  it("mute blends toward grey and leaves transparent pixels alone", () => {
+    const px = new Uint8ClampedArray([0, 100, 200, 255, 9, 9, 9, 0]);
+    mute(px, 0.5, 200);
+    expect([...px]).toEqual([100, 150, 200, 255, 9, 9, 9, 0]);
+  });
+  it("mute hatches every n-th diagonal when given the width", () => {
+    const px = new Uint8ClampedArray(4 * 4).fill(0); // 2 × 2 black, opaque
+    for (let o = 3; o < px.length; o += 4) px[o] = 255;
+    mute(px, 0.5, 200, 2, 2, 1.0); // diagonals (r + c) even → full grey
+    expect([px[0], px[4], px[8], px[12]]).toEqual([200, 100, 100, 200]);
+  });
+  it("fadeByAge lightens only pixels older than freshH, up to maxAmount at the window", () => {
+    const px = new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+    fadeByAge(px, new Float32Array([2, 15, 24, NaN]), 24, 6, 0.6);
+    expect(px[0]).toBe(0); // fresh
+    expect(Math.abs(px[4] - 255 * 0.3)).toBeLessThanOrEqual(1); // halfway between 6 h and 24 h
+    expect(Math.abs(px[8] - 255 * 0.6)).toBeLessThanOrEqual(1); // window edge
+    expect(px[12]).toBe(0); // unknown age
   });
 });

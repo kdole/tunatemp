@@ -171,3 +171,26 @@ button.icon {
 .readout .dim {
   color: #6c8693;
 }
+
+.seg,
+.overlays {
+  display: flex;
+  gap: 4px 10px;
+  margin: 6px 0;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+}
+
+.seg span {
+  color: #55707f;
+}
+
+.seg.hidden {
+  display: none;
+}
+
+.overlays label,
+.seg label {
+  white-space: nowrap;
+}

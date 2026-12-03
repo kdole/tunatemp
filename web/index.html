@@ -25,6 +25,19 @@
           <label><input type="radio" name="layer" value="none" /> Off</label>
         </div>
 
+        <div id="window" class="seg" role="radiogroup" aria-label="Composite window">
+          <span>Clear pixels from the last</span>
+          <label><input type="radio" name="window" value="24" checked /> 24 h</label>
+          <label><input type="radio" name="window" value="72" /> 72 h</label>
+        </div>
+
+        <div class="overlays">
+          <label title="Temperature breaks (fronts) detected in the composite"><input type="checkbox" id="ov-fronts" checked /> Temp breaks</label>
+          <label title="Lines of equal temperature, every ½ °F (whole degrees labelled)"><input type="checkbox" id="ov-iso" /> Isotherms</label>
+          <label title="Where no clear pixel was seen, show the MUR analysis (smoothed, muted)"><input type="checkbox" id="ov-mur" checked /> Fill gaps</label>
+          <label title="Lighten pixels that were last seen many hours ago"><input type="checkbox" id="ov-fade" checked /> Fade old</label>
+        </div>
+
         <div class="runs">
           <button id="older" class="icon" type="button" title="Earlier run">◀</button>
           <select id="run" aria-label="Run time"></select>

@@ -136,6 +136,18 @@ def regrid(
     raise ValueError(f"unknown method {method!r}")
 
 
+def to_lonlat_grid(da: xr.DataArray, g: LonLatGrid) -> np.ndarray:
+    """Put a field already on the same cell centres (e.g. ACSPO 0.02° → analysis grid) onto `g`:
+    nearest match within a quarter cell, NaN where the source has no cell. Leading dimensions
+    (time) are kept; the result's last two axes are (lat ascending, lon ascending)."""
+    la, lo = _dim(da, "lat"), _dim(da, "lon")
+    d = min(_spacing(g.lat), _spacing(g.lon))
+    da = da.sortby(la).sortby(lo)
+    out = da.reindex({la: g.lat, lo: g.lon}, method="nearest", tolerance=0.25 * d)
+    dims = [x for x in out.dims if x not in (la, lo)] + [la, lo]
+    return out.transpose(*dims).values.astype(float)
+
+
 # --- Land / open-sea mask ------------------------------------------------------------------------
 
 MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"

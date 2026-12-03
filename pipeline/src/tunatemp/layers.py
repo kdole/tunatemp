@@ -1,9 +1,13 @@
-"""Phase 1 layers: each function fetches one source and returns value-grid layers on the display
-grid. A layer function raises on failure; `run.py` turns that into `status: missing`."""
+"""Layer groups: each function fetches its sources and returns value-grid layers on the display
+grid and/or vector layers (GeoJSON). A group function raises on failure; `run.py` turns that into
+`status: missing`. Groups marked `retries_inside` retry each source themselves (so one failing
+source doesn't block the others) and are called once."""
 
 from __future__ import annotations
 
+import time
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,10 +17,11 @@ import xarray as xr
 
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
-from tunatemp.grid import DisplayGrid, regrid
+from tunatemp.grid import DisplayGrid, analysis_grid, open_sea_mask, regrid
+from tunatemp.util import log, with_retries
 
-GOES_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
-GOES_DATASET = "goes_west"  # ACSPO GOES-18 L3C, hourly 0.02° (ADR-011)
+MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
+MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
 CHL_FLAG_INTERPOLATED = 2
 
@@ -30,11 +35,20 @@ class Layer:
 
 
 @dataclass
+class Vector:
+    name: str
+    geojson: dict[str, Any]  # FeatureCollection, lon/lat
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class Context:
     cfg: Config
     at: datetime  # run time (UTC, on the hour)
     grid: DisplayGrid
     sea: np.ndarray | None  # open-sea mask on the display grid; None if it couldn't be built
+    attempts: int = 3
+    sleep: Callable[[float], None] = time.sleep
 
 
 def iso(t: datetime | np.datetime64) -> str:
@@ -56,64 +70,168 @@ def stats(values: np.ndarray, sea: np.ndarray | None) -> dict[str, Any]:
     return out
 
 
-def latest_clear(sst: np.ndarray, times: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """For a (time, y, x) stack with NaN where not clear, the newest clear value per pixel and
-    the time it was observed (NaT where never clear)."""
-    valid = np.isfinite(sst)
-    any_valid = valid.any(axis=0)
-    last = sst.shape[0] - 1 - np.argmax(valid[::-1], axis=0)
-    vals = np.take_along_axis(sst, last[None], axis=0)[0]
-    t = np.asarray(times)[last]
-    vals = np.where(any_valid, vals, np.nan)
-    t = np.where(any_valid, t, np.array("NaT", dtype=t.dtype))
-    return vals, t
+def _naive(t: datetime) -> np.datetime64:
+    return np.datetime64(t.astimezone(UTC).replace(tzinfo=None), "s")
 
 
-def sst_goes(ctx: Context) -> list[Layer]:
-    """`sst_24h` (newest clear GOES-18 pixel in the window, minus SSES bias) and its age in hours.
+def sst_composite(ctx: Context) -> list[Layer | Vector]:
+    """Cloud-free composites from every GOES-18 hour and every VIIRS N20/N21 pass in each window
+    (`composite.windows_h`), plus their fronts and isotherms.
 
-    Phase 3 adds VIIRS passes to the same layer names, so the frontend doesn't change.
+    Per window `w`: `sst_<w>h` (°C, newest clear pixel, sses_bias removed), `sst_<w>h_age`
+    (hours), `sst_<w>h_source` (codes in `composite.SOURCES`), `fronts_<w>h` and
+    `isotherms_<w>h` (GeoJSON). Each source is fetched with its own retries; the group fails only
+    if no source delivered.
     """
+    from tunatemp import composite as cp
+    from tunatemp import fronts as fr
+    from tunatemp.sources import goes, viirs
+
+    cfg = ctx.cfg
+    windows = sorted(int(w) for w in cfg["composite"]["windows_h"])
+    start = ctx.at - timedelta(hours=windows[-1])
+    ag = analysis_grid(cfg)
+
+    scenes: list[cp.Scene] = []
+    errors: dict[str, str] = {}
+    granules: dict[str, int] = {}
+
+    def attempt(name: str, fn: Callable[[], Any]) -> Any:
+        try:
+            return with_retries(fn, attempts=ctx.attempts, sleep=ctx.sleep)
+        except Exception as e:  # noqa: BLE001 — one source failing must not block the other
+            log(f"sst: {name} failed: {type(e).__name__}: {e}", "warning")
+            errors[name] = f"{type(e).__name__}: {e}"[:300]
+            return None
+
+    t0 = time.monotonic()
+    got = attempt("goes18", lambda: goes.fetch_scenes(cfg, start, ctx.at, ag))
+    if got is not None:
+        scenes += got
+        log(f"sst: goes18 {len(got)} scenes with clear pixels ({time.monotonic() - t0:.0f}s)")
+    t0 = time.monotonic()
+    got = attempt("viirs", lambda: viirs.fetch_scenes(cfg, start, ctx.at, ag))
+    if got is not None:
+        scenes += got[0]
+        granules = got[1]
+        log(
+            f"sst: viirs {len(got[0])} passes with clear pixels of {granules} granules "
+            f"({time.monotonic() - t0:.0f}s)"
+        )
+    if not scenes:
+        raise RuntimeError(f"no SST scenes from any source: {errors or 'all scenes cloudy'}")
+
+    try:
+        sea_a = open_sea_mask(cfg, ag.lon, ag.lat)
+    except Exception as e:  # noqa: BLE001
+        log(
+            f"sst: open-sea mask unavailable on the analysis grid ({e}); fronts use all pixels",
+            "warning",
+        )
+        sea_a = np.ones(ag.shape, bool)
+    geo = fr.GeoGrid(lon=ag.lon, lat=ag.lat)
+    params = fr.FrontParams.from_config(cfg.raw)
+    pref = {k: float(v) for k, v in (cfg["composite"].get("polar_preference_h") or {}).items()}
+    step_f = float(cfg["isotherms"]["step_f"])
+    iso_min_km = float(cfg["isotherms"].get("min_length_km", 5.0))
+    at64 = _naive(ctx.at)
+    coords = {"latitude": ag.lat, "longitude": ag.lon}
+    dims = ("latitude", "longitude")
+
+    def to_display(a: np.ndarray) -> np.ndarray:
+        d = regrid(xr.DataArray(a, coords=coords, dims=dims), ctx.grid.lon, ctx.grid.lat)
+        # Offshore map: lakes, reservoirs and SF Bay/Delta (config exclude_water) aren't shown.
+        return d if ctx.sea is None else np.where(ctx.sea, d, np.nan)
+
+    out: list[Layer | Vector] = []
+    for w in windows:
+        w_start = at64 - np.timedelta64(w, "h")
+        inside = [s for s in scenes if w_start < s.time <= at64]
+        if not inside:
+            log(f"sst: no clear scenes in the {w} h window", "warning")
+            continue
+        c = cp.composite(inside, w_start, at64, pref)
+        newest = max(c.newest.values())
+        meta = {
+            "sources": sorted(c.scenes),
+            "window_h": w,
+            "scenes": c.scenes,
+            "newest": {k: iso(v) for k, v in sorted(c.newest.items())},
+            "data_time": iso(newest),
+            "data_time_note": "newest scene or pass in the window",
+            **({"granules_found": granules} if granules else {}),
+            **({"source_errors": errors} if errors else {}),
+        }
+        sst_d = to_display(c.sst)
+        age_d = to_display(c.age_h(at64))
+        src_d = to_display(np.where(c.source == cp.NO_SOURCE, np.nan, c.source))
+        res = fr.detect_fronts_scenes(inside, w_start, at64, sea_a, geo, params, pref)
+        smooth_c, _, _, _ = fr.smooth_and_gradient(c.sst, sea_a, geo, params)
+        iso_f = fr.isotherms(smooth_c, geo, step_f, iso_min_km)
+        sea_frac = float((np.isfinite(c.sst) & sea_a).sum() / max(sea_a.sum(), 1))
+        fmeta = {
+            "window_h": w,
+            "data_time": iso(newest),
+            "features": len(res.lines),
+            "total_km": round(sum(f["properties"]["length_km"] for f in res.lines), 1),
+            "method": "gradient-composite",
+            "params": {
+                "sigma_km": params.sigma_km,
+                "threshold_c_per_km": params.threshold,
+                "min_length_km": params.min_length_km,
+            },
+        }
+        imeta = {"window_h": w, "data_time": iso(newest), "step_f": step_f, "features": len(iso_f)}
+        out += [
+            Layer(f"sst_{w}h", sst_d, vg.SST_C, {**meta, **stats(sst_d, ctx.sea)}),
+            Layer(f"sst_{w}h_age", age_d, vg.AGE_H, {**meta, **stats(age_d, ctx.sea)}),
+            Layer(
+                f"sst_{w}h_source",
+                src_d,
+                vg.FLAG,
+                {**meta, "codes": {str(k): v for k, v in cp.SOURCES.items()}},
+            ),
+            Vector(f"fronts_{w}h", fr.feature_collection(res.lines, fmeta), fmeta),
+            Vector(f"isotherms_{w}h", fr.feature_collection(iso_f, imeta), imeta),
+        ]
+        log(
+            f"sst: {w} h composite {c.scenes}, clear {sea_frac:.0%} of sea; "
+            f"{fmeta['features']} front lines ({fmeta['total_km']} km), "
+            f"{len(iso_f)} isotherm levels"
+        )
+    if not out:
+        raise RuntimeError("no clear SST in any window")
+    return out
+
+
+sst_composite.retries_inside = True  # type: ignore[attr-defined]
+
+
+def mur_background(ctx: Context) -> list[Layer]:
+    """MUR L4 (gap-free, heavily smoothed in gaps) for the newest day at or before the run, as a
+    muted background where the composite has no clear pixel. Never used for fronts."""
     from tunatemp.sources import erddap
 
-    window_h = int(ctx.cfg["composite"]["windows_h"][0])
-    q_min = int(ctx.cfg["composite"]["quality_level_min"])
-    start = ctx.at - timedelta(hours=window_h)
-    info = erddap.fetch_info(GOES_SERVER, GOES_DATASET)
+    info = erddap.fetch_info(MUR_SERVER, MUR_DATASET)
+    end = min(ctx.at, info.time_coverage_end or ctx.at)
     ds = erddap.fetch_subset(
-        info,
-        ["sea_surface_temperature", "quality_level", "sses_bias"],
-        ctx.cfg.bbox,
-        time=(iso(start), iso(ctx.at)),
+        info, ["analysed_sst"], ctx.cfg.bbox, time=(iso(end - timedelta(days=4)), iso(end))
     )
-    # ERDDAP's time range is inclusive; keep scenes in (at - window, at].
-    ds = ds.sel(time=slice(np.datetime64(iso(start)[:-1]) + np.timedelta64(1, "s"), None))
+    # ERDDAP snaps range ends to the nearest timestep, so it can return a day after `end`.
+    ds = ds.sel(time=ds.time.values <= _naive(end))
     if ds.sizes["time"] == 0:
-        raise RuntimeError(f"no GOES scenes in the {window_h} h before {iso(ctx.at)}")
-    bias = ds.sses_bias.fillna(0.0)
-    sst = (ds.sea_surface_temperature - bias).where(ds.quality_level >= q_min)
-    vals, t = latest_clear(sst.values, ds.time.values)
-    at64 = np.datetime64(iso(ctx.at)[:-1])
-    age = (at64 - t) / np.timedelta64(1, "h")  # NaN where NaT
-
-    coords = {"latitude": ds.latitude, "longitude": ds.longitude}
-    dims = ("latitude", "longitude")
-    lon, lat = ctx.grid.lon, ctx.grid.lat
-    sst_d = regrid(xr.DataArray(vals, coords=coords, dims=dims), lon, lat, "nearest")
-    age_d = regrid(xr.DataArray(age, coords=coords, dims=dims), lon, lat, "nearest")
-
-    newest = ds.time.values[-1]
+        raise RuntimeError("no MUR day in the 4 days before the run")
+    day = ds.analysed_sst.isel(time=-1)
+    units = str(day.attrs.get("units", "")).lower()
+    vals = day - 273.15 if units.startswith("k") else day
+    mur_d = regrid(vals, ctx.grid.lon, ctx.grid.lat, "nearest")
+    if ctx.sea is not None:  # MUR also covers lakes, reservoirs and SF Bay: background is sea only
+        mur_d = np.where(ctx.sea, mur_d, np.nan)
     meta = {
-        "sources": ["goes18"],
-        "window_h": window_h,
-        "scenes": int(ds.sizes["time"]),
-        "data_time": iso(newest),
-        "data_time_note": "newest GOES-18 scene in the window",
+        "sources": ["mur41"],
+        "data_date": str(np.datetime_as_string(day.time.values, unit="D")),
     }
-    return [
-        Layer("sst_24h", sst_d, vg.SST_C, {**meta, **stats(sst_d, ctx.sea)}),
-        Layer("sst_24h_age", age_d, vg.AGE_H, {**meta, **stats(age_d, ctx.sea)}),
-    ]
+    return [Layer("mur_bg", mur_d, vg.SST_C_COARSE, {**meta, **stats(mur_d, ctx.sea)})]
 
 
 def chl_gapfree(ctx: Context) -> list[Layer]:
@@ -161,6 +279,7 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
 
 # name → (function, is an SST layer group). A run publishes only if an SST group succeeded.
 GROUPS = {
-    "sst": (sst_goes, True),
+    "sst": (sst_composite, True),
     "chl": (chl_gapfree, False),
+    "mur": (mur_background, False),
 }

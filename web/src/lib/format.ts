@@ -47,3 +47,27 @@ export function parseRunLabel(t: string): Date {
 export function formatChl(v: number): string {
   return v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : v.toFixed(0);
 }
+
+const SOURCE_NAMES: Record<string, string> = { goes18: "GOES-18", n20: "NOAA-20", n21: "NOAA-21" };
+
+/** Pipeline source id ("goes18") → display name ("GOES-18"). */
+export function sourceName(id: string): string {
+  return SOURCE_NAMES[id] ?? id;
+}
+
+/** "GOES-18 24 scenes, NOAA-20 4 passes" from a composite's `scenes` counts. */
+export function formatScenes(scenes: Record<string, number>): string {
+  return Object.entries(scenes)
+    .map(([k, n]) => `${sourceName(k)} ${n} ${k === "goes18" ? "h" : n === 1 ? "pass" : "passes"}`)
+    .join(", ");
+}
+
+const KM_PER_NM = 1.852;
+
+/** A temperature break's size for the tap readout: "1.4 °F break, 0.6 °F/nm". */
+export function formatBreak(p: { dt_c?: number | null; grad_c_km?: number | null }): string {
+  const parts: string[] = [];
+  if (typeof p.dt_c === "number") parts.push(`${(Math.abs(p.dt_c) * 1.8).toFixed(1)} °F break`);
+  if (typeof p.grad_c_km === "number") parts.push(`${(p.grad_c_km * 1.8 * KM_PER_NM).toFixed(1)} °F/nm`);
+  return parts.join(", ") || "temperature break";
+}

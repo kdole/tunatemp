@@ -31,7 +31,7 @@ OUT = Path(__file__).resolve().parents[1] / "out"
 cfg = load_config()
 B = cfg.bbox
 PORT = cfg["region"]["home_port"]
-SST_RANGE_C = tuple((f - 32) / 1.8 for f in cfg["display"]["sst_range_f"])
+SST_RANGE_C = tuple((f - 32) / 1.8 for f in cfg["display"]["sst_range_f_by_month"][11])  # Dec
 
 
 def iso(t: datetime) -> str:
