@@ -27,7 +27,7 @@ _Last updated: 2026-12-03 (Phase 3 deployed)_
   - Web: 24 h / 72 h window, overlays (Temp breaks, Isotherms with whole-°F labels, Fill gaps = hatched muted MUR, Fade old = lighten pixels > 6 h old), tap shows sensor, MUR estimate where cloudy, and "Break here: 1.4 °F break, 0.5 °F/nm".
   - Tests: pipeline 51 (synthetic fronts, cloud holes, coastline, sensor-bias and day/night seams, older-pass fronts, moved fronts, tracing, isotherms, composite, vector publish); web 18 unit + hermetic smoke (now also checks a front is drawn and the tap names the sensor).
   - Acceptance tool: `uv run --env-file .env python notebooks/phase3_fronts.py --days reference_days.yaml` → `pipeline/out/phase3_<day>_24h.png` (composite + both front methods + seams + clearest single VIIRS/GOES scenes with their own fronts). My read of all six days: composite breaks match the single clear passes, no fronts along source/time seams or the 37.25° N granule gap, the cloudy day publishes what VIIRS saw and nothing invented. Krishna checked the plots 2026-12-03: looks good. **Phase 3 acceptance passed.**
-  - SST colour range: seasonal default per month of the run (`display.sst_range_f_by_month`, from MUR daily 2019–2025), widened to the run's own range in anomalies (Dec 2026 is ~5 °F warm offshore), Fit fits the run, a user range is remembered for that month only (ADR-018).
+  - SST colour range: Fit (each run's 2nd–98th percentile) by default, Reset = fixed 48–70 °F year-round, choice remembered (ADR-018). Seasonal-by-month was tried first and dropped the same day.
   - Timing: full `sst mur` run 35–110 s locally (72 h GOES from ERDDAP is most of it); VIIRS ~100 MB/run.
 
 ## Next
@@ -44,7 +44,7 @@ _Last updated: 2026-12-03 (Phase 3 deployed)_
 - Accepted UI nits for later: on short screens the panel can cover a tap popup near the top of the map; the panel is taller now (overlay row).
 
 ## Open questions
-- ~~Display range for SST color scale by season?~~ → Seasonal defaults by month, Fit on request (ADR-018).
+- ~~Display range for SST color scale by season?~~ → Fit by default, Reset to a fixed 48–70 °F (ADR-018).
 - Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
 - Is this personal-only, or a possible product? (affects ADR-003)
 - ~~Public or private repo?~~ → Public (unlimited free Actions minutes; Pages works without Pro). Everything committed, including docs, is visible.

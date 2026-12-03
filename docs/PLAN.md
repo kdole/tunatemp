@@ -48,7 +48,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - [x] Vite + MapLibre; base map: OpenFreeMap positron (ADR-015)
 - [x] Load the manifest; color value grids in the client (canvas → MapLibre image source); layer toggles (SST, chl); time picker for available timestamps
 - [x] Tap → temperature in °F and chlorophyll at that point; show the age of the data
-- [x] Color scale fitted to the region (seasonal default by month, ADR-018), adjustable by the user (re-colored in the client)
+- [x] Color scale fitted to the region (fitted to each run by default; Reset = fixed 48–70 °F, ADR-018), adjustable by the user (re-colored in the client)
 - [x] `pages.yml` deploy; custom domain tunatemp.com with HTTPS
 - **Done when:** the latest SST and chlorophyll can be read on a phone at tunatemp.com.
 

@@ -18,7 +18,7 @@ import {
 } from "./lib/format";
 import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
-import { restoreRange, runMonth, saveRange, seasonalRange, widen, type Range } from "./lib/scale";
+import { effectiveRange, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -43,12 +43,10 @@ interface LayerDef {
   ramp: Ramp;
   log: boolean;
   toDisplay: (v: number) => number; // stored units → display units
-  defaultRange: (run: Run | null) => Range; // display units
-  season: (run: Run | null) => string; // a saved user range applies only within its season
+  fixedRange: Range; // Reset's range (display units)
+  defaultChoice: ScaleChoice; // before the user picks Fit or a fixed range
   fit: (lo: number, hi: number) => [number, number]; // round a fitted range (display units)
 }
-
-const SST_FALLBACK_F: Range = [50, 66];
 
 const LAYERS: Record<LayerKey, LayerDef> = {
   sst: {
@@ -57,13 +55,8 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     ramp: turbo,
     log: false,
     toDisplay: cToF,
-    defaultRange: (run) => {
-      // Seasonal range, widened to this run's 2nd–98th percentile when the water is outside it.
-      const base = seasonalRange(__DISPLAY__.sst_range_f_by_month, run?.t, SST_FALLBACK_F);
-      const r = run ? okLayer(run, `sst_${state.window}h`)?.range : undefined;
-      return r ? widen(base, [Math.floor(cToF(r[0]) * 2) / 2, Math.ceil(cToF(r[1]) * 2) / 2]) : base;
-    },
-    season: (run) => String((run && runMonth(run.t)) ?? "none"),
+    fixedRange: __DISPLAY__.sst_range_f,
+    defaultChoice: { mode: "fit" },
     fit: (lo, hi) => [Math.floor(lo * 2) / 2, Math.ceil(hi * 2) / 2],
   },
   chl: {
@@ -72,8 +65,8 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     ramp: viridis,
     log: true,
     toDisplay: (v) => v,
-    defaultRange: () => __DISPLAY__.chl_range_mg_m3,
-    season: () => "all",
+    fixedRange: __DISPLAY__.chl_range_mg_m3,
+    defaultChoice: { mode: "fixed", range: __DISPLAY__.chl_range_mg_m3 },
     fit: (lo, hi) => [Number(lo.toPrecision(2)), Number(hi.toPrecision(2))],
   },
 };
@@ -116,11 +109,22 @@ const state = {
   token: 0, // guards against out-of-order loads
 };
 
-/** Use the user's range saved for this run's season, else the default for the run. */
+function scaleChoice(key: LayerKey): ScaleChoice {
+  return parseChoice(localStorage.getItem(`scale.${key}`), LAYERS[key].defaultChoice);
+}
+
+/** The run's 2nd–98th percentile (from the manifest), rounded, in display units. */
+function fittedRange(key: LayerKey, run: Run | null): Range | null {
+  const d = LAYERS[key];
+  const r = run ? okLayer(run, d.grid(state.window))?.range : undefined;
+  return r ? d.fit(d.toDisplay(r[0]), d.toDisplay(r[1])) : null;
+}
+
+/** Colour ranges for this run: fitted to it in Fit mode, else the fixed range. */
 function syncScales(run: Run | null): void {
   for (const key of Object.keys(LAYERS) as LayerKey[]) {
     const d = LAYERS[key];
-    const [min, max] = restoreRange(localStorage.getItem(`scale.${key}`), d.season(run)) ?? d.defaultRange(run);
+    const [min, max] = effectiveRange(scaleChoice(key), fittedRange(key, run), d.fixedRange);
     state.scales[key] = { min, max, log: d.log };
   }
 }
@@ -478,6 +482,11 @@ function updateLegend(): void {
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(i, 0, 1, el.legendBar.height);
   }
+  const fitting = scaleChoice(state.layer).mode === "fit";
+  el.fit.classList.toggle("on", fitting);
+  el.fit.setAttribute("aria-pressed", String(fitting));
+  const [lo, hi] = def.fixedRange;
+  el.reset.title = `Fixed colour range ${lo}–${hi} ${def.units}`;
   el.min.value = String(s.min);
   el.max.value = String(s.max);
   el.min.step = el.max.step = s.log ? "any" : "0.5";
@@ -547,18 +556,20 @@ function setRun(i: number): void {
   void show();
 }
 
+function setChoice(choice: ScaleChoice): void {
+  if (state.layer === "none") return;
+  localStorage.setItem(`scale.${state.layer}`, serializeChoice(choice));
+  syncScales(currentRun());
+  updateLegend();
+  draw();
+}
+
 function setScale(min: number, max: number): void {
   if (state.layer === "none" || !(min < max) || (state.scales[state.layer].log && min <= 0)) {
     updateLegend(); // reject: restore the inputs
     return;
   }
-  const s = state.scales[state.layer];
-  s.min = min;
-  s.max = max;
-  const season = LAYERS[state.layer].season(currentRun());
-  localStorage.setItem(`scale.${state.layer}`, saveRange([min, max], season));
-  updateLegend();
-  draw();
+  setChoice({ mode: "fixed", range: [min, max] });
 }
 
 el.collapse.addEventListener("click", () => {
@@ -593,19 +604,9 @@ el.newer.addEventListener("click", () => setRun(state.runIndex - 1));
 el.min.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.max.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.reset.addEventListener("click", () => {
-  if (state.layer === "none") return;
-  localStorage.removeItem(`scale.${state.layer}`); // the default follows the run, so don't pin it
-  syncScales(currentRun());
-  updateLegend();
-  draw();
+  if (state.layer !== "none") setChoice({ mode: "fixed", range: LAYERS[state.layer].fixedRange });
 });
-el.fit.addEventListener("click", () => {
-  const run = currentRun();
-  if (state.layer === "none" || !run) return;
-  const def = LAYERS[state.layer];
-  const range = okLayer(run, def.grid(state.window))?.range;
-  if (range) setScale(...def.fit(def.toDisplay(range[0]), def.toDisplay(range[1])));
-});
+el.fit.addEventListener("click", () => setChoice({ mode: "fit" }));
 
 // --- Tap to read -----------------------------------------------------------------------------------
 

@@ -46,7 +46,7 @@ Notes
 - GOES-18 sample on 2026-12-02T02Z: 7% of the bbox clear (one hour, at night). That's typical for a single hour; it's why we composite. A 24 h latest-clear composite on 2026-12-03 reached 51%.
 - `goes_west` stores SST **only** where `quality_level == 5`, so the quality variable needn't be downloaded from it.
 - **Summer 2025 cloud** (GOES-18, share of open sea with ≥1 clear sample per UTC day, median by month): Jun 50%, **Jul 16%**, Aug 53%, Sep 81%, Oct 93%.
-- **Late-summer offshore SST exceeds 19 °C (66 °F)**, so a single 52–66 °F display range saturates. Seasonal ranges by month from MUR 2019–2025: ADR-018.
+- **Late-summer offshore SST exceeds 19 °C (66 °F)**, so a single 52–66 °F display range saturates. MUR daily 2019–2025 over the region: min 46.6 °F, 0.04 % below 48 °F, 0.06 % above 70 °F; December 2026 runs ~5 °F warm offshore. See ADR-018.
 - **Inland water:** MUR's `mask` codes lakes as 5 (open_sea + open_lake bits) but codes **SF Bay as 1 (open sea)** because it's connected to the ocean. `config.yaml` `region.exclude_water` removes SF Bay and the Delta from statistics and front detection (`tunatemp.geo.excluded_water`).
 - Overpasses (check against data): VIIRS N20/N21 ascending ~13:30 local, descending ~01:30 local, ~50 min apart. Cron times should follow the measured arrival times, not a fixed 3 h step.
 - Inter-sensor bias and day/night skin effects make **seams** in a per-pixel composite. Front detection must not treat them as breaks (ARCHITECTURE §Pipeline step 5).

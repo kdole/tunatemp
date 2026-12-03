@@ -1,43 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { restoreRange, runMonth, saveRange, seasonalRange, widen, type Range } from "./scale";
+import { effectiveRange, parseChoice, serializeChoice, type ScaleChoice } from "./scale";
 
-const BY_MONTH: Range[] = Array.from({ length: 12 }, (_, i) => [40 + i, 60 + i]);
+const FIT: ScaleChoice = { mode: "fit" };
 
-describe("seasonal ranges", () => {
-  it("reads the month from a run time", () => {
-    expect(runMonth("2026-12-03T14Z")).toBe(11);
-    expect(runMonth("2025-08-17T23Z")).toBe(7);
-    expect(runMonth("nonsense")).toBeNull();
+describe("scale choice", () => {
+  it("round-trips fit and fixed", () => {
+    expect(parseChoice(serializeChoice(FIT), { mode: "fixed", range: [0, 1] })).toEqual(FIT);
+    const fixed: ScaleChoice = { mode: "fixed", range: [48, 70] };
+    expect(parseChoice(serializeChoice(fixed), FIT)).toEqual(fixed);
   });
 
-  it("picks the run's month, or the fallback", () => {
-    expect(seasonalRange(BY_MONTH, "2025-08-17T23Z", [0, 1])).toEqual([47, 67]);
-    expect(seasonalRange(BY_MONTH, undefined, [0, 1])).toEqual([0, 1]);
-    expect(seasonalRange([], "2025-08-17T23Z", [0, 1])).toEqual([0, 1]);
-  });
-});
-
-describe("saved ranges", () => {
-  it("round-trips within the same season", () => {
-    expect(restoreRange(saveRange([55, 66.5], "7"), "7")).toEqual([55, 66.5]);
+  it("falls back on missing, corrupt, inverted or old-format entries", () => {
+    expect(parseChoice(null, FIT)).toEqual(FIT);
+    expect(parseChoice("{not json", FIT)).toEqual(FIT);
+    expect(parseChoice("[52,66]", FIT)).toEqual(FIT); // Phase 2 format
+    expect(parseChoice('{"min":55,"max":66,"season":"11"}', FIT)).toEqual(FIT); // seasonal format
+    expect(parseChoice('{"mode":"fixed","range":[70,48]}', FIT)).toEqual(FIT);
   });
 
-  it("is dropped when the season changes", () => {
-    expect(restoreRange(saveRange([55, 66.5], "7"), "8")).toBeNull();
-  });
-
-  it("ignores old bare arrays, junk and inverted ranges", () => {
-    expect(restoreRange("[52,66]", "7")).toBeNull();
-    expect(restoreRange("{not json", "7")).toBeNull();
-    expect(restoreRange(null, "7")).toBeNull();
-    expect(restoreRange(saveRange([66, 55], "7"), "7")).toBeNull();
-  });
-});
-
-describe("widen", () => {
-  it("keeps the base when the data fits, grows it when not", () => {
-    expect(widen([51, 61], [55, 60])).toEqual([51, 61]);
-    expect(widen([51, 61], [57, 66])).toEqual([51, 66]);
-    expect(widen([51, 61], [47.5, 59])).toEqual([47.5, 61]);
+  it("uses the fitted range in fit mode, the fixed range otherwise", () => {
+    expect(effectiveRange(FIT, [57, 66], [48, 70])).toEqual([57, 66]);
+    expect(effectiveRange(FIT, null, [48, 70])).toEqual([48, 70]); // run without stats
+    expect(effectiveRange({ mode: "fixed", range: [50, 60] }, [57, 66], [48, 70])).toEqual([50, 60]);
   });
 });

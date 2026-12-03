@@ -201,6 +201,24 @@ try {
   else console.log(`tap readout: ${readout}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot });
 
+  // Colour range (ADR-018): Fit is the SST default; Reset switches to the fixed range; Fit back.
+  const scale = () =>
+    page.evaluate(() => ({
+      min: document.querySelector("#min").value,
+      max: document.querySelector("#max").value,
+      fit: document.querySelector("#fit").classList.contains("on"),
+    }));
+  const fitted = await scale();
+  if (!fitted.fit) problems.push("Fit is not on by default");
+  await page.locator("#reset").click();
+  const fixed = await scale();
+  if (fixed.fit || fixed.min !== "48" || fixed.max !== "70") problems.push(`Reset gave ${JSON.stringify(fixed)}`);
+  await page.locator("#fit").click();
+  const refit = await scale();
+  if (!refit.fit || refit.min !== fitted.min || refit.max !== fitted.max)
+    problems.push(`Fit gave ${JSON.stringify(refit)}, expected ${JSON.stringify(fitted)}`);
+  else console.log(`colour range: fit ${fitted.min}–${fitted.max}, reset 48–70, fit again ok`);
+
   // Switch to chlorophyll: still no errors.
   await page.locator('input[name="layer"][value="chl"]').check();
   await page.waitForTimeout(500);

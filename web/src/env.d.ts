@@ -7,7 +7,7 @@ interface Region {
 declare const __REGION__: Region;
 
 interface Display {
-  sst_range_f_by_month: [number, number][]; // Jan..Dec
+  sst_range_f: [number, number]; // Reset's fixed range
   chl_range_mg_m3: [number, number];
 }
 

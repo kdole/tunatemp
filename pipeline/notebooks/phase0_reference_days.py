@@ -168,7 +168,7 @@ def main() -> None:
             picks = [pd.Timestamp(d["date"]) for d in yaml.safe_load(f)["days"]]
     ncol = 4 if len(picks) > 6 else 3
     fig, axs = plt.subplots(2, ncol, figsize=(4 * ncol, 9), constrained_layout=True)
-    lo, hi = ((f - 32) / 1.8 for f in cfg["display"]["sst_range_f_by_month"][7])  # Aug
+    lo, hi = ((f - 32) / 1.8 for f in cfg["display"]["sst_range_f"])
     for ax, d in zip(axs.flat, picks, strict=False):
         m = ax.pcolormesh(
             sst.longitude,
