@@ -43,15 +43,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      # Browser smoke test (scripts/smoke.mjs): loads the built site in headless Chromium.
-      - id: pw
-        run: echo "version=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - run: npx playwright install --with-deps --only-shell chromium
+      # Browser smoke test (scripts/smoke.mjs): loads the built site in headless Chrome.
+      # Uses the Chrome preinstalled on GitHub's Ubuntu runners, so nothing is downloaded.
       - run: npm run smoke
+        env:
+          SMOKE_BROWSER_CHANNEL: chrome
 
   worker:
     runs-on: ubuntu-latest

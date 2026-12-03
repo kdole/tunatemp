@@ -19,7 +19,10 @@ const origin = new URL(base).origin;
 
 const problems = [];
 const browser = await chromium.launch({
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], // software WebGL on CI
+  // CI sets SMOKE_BROWSER_CHANNEL=chrome to use the runner's preinstalled Google Chrome
+  // (no browser download). Locally: `npx playwright install chromium --only-shell` once.
+  channel: process.env.SMOKE_BROWSER_CHANNEL || undefined,
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], // software WebGL
 });
 try {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
