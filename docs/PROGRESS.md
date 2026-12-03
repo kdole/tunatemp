@@ -55,3 +55,4 @@ _Last updated: 2026-12-03_
 |---|---|
 | NASA Earthdata login (username/password) | none |
 | Copernicus Marine login | none |
+| GitHub fine-grained PAT `tunatemp-cli` (local `gh` only; kdole/tunatemp: Actions RW, Secrets RW, Contents R, PRs RW) | ~2027-12-03 (1 year from 2026-12-03) |
