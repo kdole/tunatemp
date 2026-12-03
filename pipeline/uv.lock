@@ -3287,6 +3287,7 @@ name = "tunatemp"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "boto3" },
     { name = "copernicusmarine" },
     { name = "earthaccess" },
     { name = "h5netcdf" },
@@ -3309,6 +3310,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "boto3", specifier = ">=1.43.117" },
     { name = "copernicusmarine", specifier = ">=2.5.2" },
     { name = "earthaccess", specifier = ">=1.0.0" },
     { name = "h5netcdf", specifier = ">=1.8.3" },

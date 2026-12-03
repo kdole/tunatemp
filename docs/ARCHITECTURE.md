@@ -115,7 +115,7 @@ Run folders are immutable → long cache TTL (1 year). Lifecycle rule deletes `r
 | `COPERNICUSMARINE_SERVICE_USERNAME`, `COPERNICUSMARINE_SERVICE_PASSWORD` | altimetry |
 Worker secret: `GITHUB_DISPATCH_TOKEN`.
 
-CORS on `data.tunatemp.com`: GET/HEAD from tunatemp.com + localhost dev origins. If anything is ever read with range requests (PMTiles), also allow the `Range` request header and expose `Content-Range`, `Content-Length`, `ETag`.
+CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.com`, `http://localhost:5173` (vite dev), `http://localhost:4173` (vite preview); `Range` allowed; `Content-Length`, `Content-Range`, `Content-Encoding`, `ETag` exposed. Note: Cloudflare's browser check blocks Python's default `Python-urllib` user agent on this domain (error 1010), so scripts reading public URLs must send their own User-Agent. Uploads use the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`, which isn't affected. If anything is ever read with range requests (PMTiles), also allow the `Range` request header and expose `Content-Range`, `Content-Length`, `ETag`.
 
 ## Failure handling
 - Every source is wrapped: timeout, 3 retries with backoff, then marked `missing` in the manifest.

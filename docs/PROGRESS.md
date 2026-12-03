@@ -21,6 +21,7 @@ _Last updated: 2026-12-03_
 
 ## In progress
 - **Phase 0.** Scaffold done (2026-12-02): `pipeline/` (uv, config.yaml with the region, ERDDAP client, CLI stub, 12 tests), `web/` (MapLibre map of the region, placeholder base map), `worker/` (dispatch stub, cron off), `ci.yml`, `pages.yml`.
+- Cloudflare (2026-12-03): R2 and `data.tunatemp.com` set up via Wrangler, then logged out. Log in again (`npx wrangler login` in `worker/`) only when deploying the Worker in Phase 6.
 - Data-source checks (`pipeline/notebooks/phase0_sources.py`; results in data-sources.md):
   - ✅ ERDDAP: GOES-18 ACSPO L3C (`goes_west`, 3.5 h behind), MUR (44 h), Geo-Polar Blended, OLCI S-3A/B chl (65 h), HF radar 6 km / 2 km.
   - ✅ With accounts (2026-12-03, `phase0_auth_sources.py`): VIIRS L3U N20/N21 (PO.DAAC), PACE L3M BGC NRT (OB.DAAC), CMEMS gap-free chl + sea level. Every source in the plan now has a working download path.
@@ -29,8 +30,7 @@ _Last updated: 2026-12-03_
 ## Next
 1. Add plots to `phase0_sources.py`; sample latency at several times of day → choose cron times
 2. Pick 4–6 reference days (summer–fall 2025) from the `goes_west` archive (back to 2022-06)
-3. Cloudflare: R2 bucket `tunatemp-data`, custom domain `data.tunatemp.com`, CORS, API token
-4. Then Phase 1 (fetch → grids → R2 → manifest)
+3. Then Phase 1 (fetch → grids → R2 → manifest)
 
 ## Open questions
 - Display range for SST color scale by season?
@@ -45,14 +45,15 @@ _Last updated: 2026-12-03_
 - [ ] Domain verified in GitHub (account Settings → Pages → Verified domains) — optional, guards against domain takeover
 - [x] Custom domain `tunatemp.com` set on repo (site live 2026-12-03); confirm Enforce HTTPS is ticked
 - [x] Zone on Cloudflare (registered via Cloudflare Registrar)
-- [ ] Pages DNS records added as DNS-only (grey cloud)
-- [ ] R2 bucket + `data.tunatemp.com` + CORS + lifecycle (30 d on `runs/`)
+- [x] Pages DNS records (site live over HTTPS, Enforce HTTPS on)
+- [x] R2 bucket `tunatemp-data` (WNAM) + `data.tunatemp.com` (min TLS 1.2) + CORS (tunatemp.com, localhost:5173/4173; GET/HEAD; Range) + lifecycle (`runs/` 30 d; multipart abort 1 d) — 2026-12-03
 - [x] Earthdata + Copernicus Marine repo secrets added; local `pipeline/.env`
-- [ ] R2 repo secrets (later)
+- [x] R2 repo secrets (`R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`); keys tested: read/write/delete on `tunatemp-data` only
 
 ## Credentials expiry log
 | Credential | Expires |
 |---|---|
 | NASA Earthdata login (username/password) | none |
 | Copernicus Marine login | none |
+| Cloudflare R2 API token `tunatemp-pipeline` (Object Read & Write, `tunatemp-data` only) | check in dashboard (created 2026-12-03) |
 | GitHub fine-grained PAT `tunatemp-cli` (local `gh` only; kdole/tunatemp: Actions RW, Secrets RW, Contents R, PRs RW) | ~2027-12-03 (1 year from 2026-12-03) |
