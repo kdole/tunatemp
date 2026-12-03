@@ -3,7 +3,8 @@
 Satellite sea-surface temperature breaks, chlorophyll, currents and sea-surface height for planning
 West Coast offshore fishing trips. Live at **https://tunatemp.com**.
 
-Status: planning / Phase 0. See [`docs/PROGRESS.md`](docs/PROGRESS.md).
+Status: Phases 0–2 done (live GOES-18 SST + Copernicus chlorophyll, updated hourly). Next: Phase 3,
+cloud-free compositing and temperature breaks. See [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 ## How it works
 A scheduled GitHub Actions job (`pipeline/`, Python) pulls NOAA/NASA/Copernicus satellite products for
@@ -22,10 +23,24 @@ reads them. No backend.
 
 ## Layout
 ```
-pipeline/   Python data pipeline (uv)        — not yet created
-web/        Vite + TypeScript + MapLibre app — not yet created
-worker/     Cloudflare Worker cron dispatch  — not yet created
-docs/       planning docs
+pipeline/   Python data pipeline (uv): tunatemp run → value grids + manifest.json on R2
+web/        Vite + TypeScript + MapLibre app, deployed to GitHub Pages
+worker/     Cloudflare Worker cron dispatch (Phase 6; not deployed yet)
+docs/       plan, architecture, decisions, data sources, progress
+```
+
+## Develop
+```sh
+cd pipeline && uv sync                                # Python env
+uv run pytest && uv run ruff check . && uv run ruff format --check .
+cp .env.example .env                                  # then fill in (gitignored)
+uv run --env-file .env tunatemp run --out out/local   # one run to a local folder
+uv run --env-file .env tunatemp run                   # one run published to R2
+
+cd web && npm ci
+npm run dev                                           # http://localhost:5173, live data
+npm test && npm run typecheck && npm run build && npm run smoke
+npm run smoke -- --live --screenshot /tmp/x.png       # real base map + data
 ```
 
 Data credit: NOAA CoastWatch, NOAA NESDIS/STAR (ACSPO), NASA JPL/PO.DAAC (MUR), NASA OB.DAAC (PACE),

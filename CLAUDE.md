@@ -15,6 +15,18 @@ Served at https://tunatemp.com. Single developer (Krishna), personal use first.
 - `.github/workflows/` — `pipeline.yml` (scheduled processing), `pages.yml` (frontend deploy)
 - `docs/` — PLAN, ARCHITECTURE, DECISIONS, data-sources, PROGRESS
 
+## Commands
+- Pipeline (`cd pipeline`): `uv run pytest` · `uv run ruff check . && uv run ruff format --check .` · `uv run --env-file .env tunatemp run [--at 2025-08-17T20] [--layers sst chl] [--out out/x]` (no `--out` = publish to R2).
+- Web (`cd web`): `npm test` (vitest) · `npm run typecheck` · `npm run build && npm run smoke` (hermetic headless check; `-- --live --screenshot f.png` for real data).
+- GitHub: `gh` is authenticated with a fine-grained PAT. `gh workflow run pipeline.yml -R kdole/tunatemp [-f at=… -f layers=…]`.
+
+## Gotchas
+- The Bash tool's working directory persists between calls: use absolute paths or `cd /Users/krishna/Documents/code/tunatemp/...` explicitly.
+- CoastWatch ERDDAP (`coastwatch.pfeg.noaa.gov`) returns intermittent 503s: retry; `run.py` retries each layer group 3×.
+- `data.tunatemp.com` blocks default Python/urllib user agents (Cloudflare 1010): send a User-Agent. Bucket CORS allows only tunatemp.com and localhost:5173/4173.
+- Never print secret values; only check whether they're set. Secrets live in `pipeline/.env` (gitignored) and GitHub repo secrets.
+- matplotlib/ipykernel are dev-only: `src/tunatemp` must not import them (Actions runs `uv sync --no-dev`).
+
 ## Conventions
 - Python 3.12, `uv` for env/deps, `ruff` (lint+format), `pytest`. xarray/rioxarray/numpy/scipy.
 - TypeScript strict, `npm`, no UI framework unless a decision says otherwise.

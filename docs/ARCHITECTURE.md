@@ -40,6 +40,9 @@ tunatemp/
 │   ├── notebooks/             Phase 0 exploration (outputs stripped)
 │   └── tests/
 ├── web/                       Vite + TS app
+│   ├── src/main.ts            map, panel, tap readout
+│   ├── src/lib/               valuegrid (decode, Mercator lookup), colormap, manifest, format (+ vitest tests)
+│   └── scripts/smoke.mjs      headless-Chrome check with synthetic data (CI) or --live
 ├── worker/                    wrangler.toml + cron dispatch Worker
 └── .github/workflows/
     ├── pipeline.yml           schedule + workflow_dispatch

@@ -35,6 +35,13 @@ _Last updated: 2026-12-03 (Phase 2)_
 2. Krishna: try it on a phone at sea-level use: is the panel too big? are °F ranges/age wording right?
 3. Phase 3 — compositing + temperature breaks: add VIIRS N20/N21 passes into `sst_24h`, 72 h window, seam-aware fronts (GeoJSON), isotherms; acceptance on `reference_days.yaml`.
 
+### Hand-off notes for Phase 3 (written at the end of the 2026-12-01…03 session)
+- Starting points: `layers.sst_goes` + `layers.latest_clear` (Phase 1 GOES-only composite, keep the layer names so the web app needs no change); VIIRS download/subset code in `notebooks/phase0_plots.py::viirs_best_pass` (earthaccess, kelvin, lat descending); seam/age ideas and the gradient helper in `notebooks/phase0_reference_days.py`; front parameters in `config.yaml` (`fronts:`, `composite.seam_max_age_jump_h`).
+- `grid.analysis_grid` (0.02°, ACSPO-aligned) exists but Phase 1 regrids GOES straight to the display grid; compositing and fronts should run on the analysis grid, then go to display.
+- `reference_days.yaml` days are in the `goes_west` archive; VIIRS for those dates needs earthaccess temporal search (check L3U archive coverage for summer 2025).
+- Vectors (fronts, isotherms) → GeoJSON in the run folder + a manifest entry; the web app will need a line layer for them.
+- Accepted UI nits for later: on short screens the panel can cover a tap popup near the top of the map.
+
 ## Open questions
 - Display range for SST color scale by season? (Evidence: summer 2025 offshore SST exceeded 19 °C / 66 °F, so 52–66 °F saturates in late summer.)
 - Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
