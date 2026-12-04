@@ -36,7 +36,8 @@ _Last updated: 2026-12-04 (Phase 3 deployed; Worker cron scheduling runs)_
 1. Check over the next day that the Worker starts a run every hour at :10 (Cloudflare dashboard → Workers → tunatemp-dispatch → Logs, and `gh run list -R kdole/tunatemp -w pipeline.yml`).
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
-5. Phase 4 — HF radar currents, altimetry, chlorophyll observed vs. filled.
+4. **Phase 4 — start with HF radar currents** (sees through summer fog; current edges often line up with breaks; most useful for the July 2027 season), then altimetry, then chlorophyll observed vs. filled. Phase 3 tuning (item 3) is better done later against the reference days.
+5. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
 
 ### Hand-off notes (2026-12-03)
 - Re-running an hour **replaces that hour's whole manifest entry**, so `--layers mur` alone drops the SST layers for that hour. Re-run all groups (or `sst mur` for archive dates, since CMEMS chlorophyll NRT only keeps ~3 weeks).
