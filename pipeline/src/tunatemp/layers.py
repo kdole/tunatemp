@@ -24,6 +24,8 @@ MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
 CHL_FLAG_INTERPOLATED = 2
+HFR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
+HFR_DATASET = "ucsdHfrW6"  # IOOS HFRNet US West Coast hourly totals, 6 km
 
 
 @dataclass
@@ -277,6 +279,73 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
     ]
 
 
+def hf_radar_currents(ctx: Context) -> list[Vector]:
+    """HF radar surface currents (HFRNet 6 km hourly totals) as arrow points, after QC
+    (`currents.qc`): `currents_hfr_1h`, the newest hour at or before the run, and
+    `currents_hfr_25h`, the 25 h mean ending at that hour (tides mostly removed). Only cells
+    with radar coverage; nothing is extrapolated."""
+    from tunatemp import currents as cu
+    from tunatemp.sources import erddap
+
+    p = cu.CurrentParams.from_config(ctx.cfg.raw)
+    info = erddap.fetch_info(HFR_SERVER, HFR_DATASET)
+    end = min(ctx.at, info.time_coverage_end or ctx.at)
+    # A few hours more than the mean so a late-arriving newest hour still gets a full window.
+    start = end - timedelta(hours=p.mean_hours + 6)
+    ds = erddap.fetch_subset(
+        info, ["water_u", "water_v"], ctx.cfg.bbox, time=(iso(start), iso(end))
+    )
+    # ERDDAP snaps range ends to the nearest timestep: keep only hours in the window.
+    t = ds.time.values
+    ds = ds.sel(time=(t > _naive(start)) & (t <= _naive(end)))
+    lon, lat = ds.longitude.values, ds.latitude.values
+    u, v = cu.qc(ds.water_u.values.astype(float), ds.water_v.values.astype(float), p)
+    try:
+        sea = open_sea_mask(ctx.cfg, lon, lat)
+        u, v = np.where(sea, u, np.nan), np.where(sea, v, np.nan)
+    except Exception as e:  # noqa: BLE001 — the mask only trims bay/land cells
+        log(f"currents: open-sea mask unavailable ({e}); keeping all cells", "warning")
+    has = np.isfinite(u).reshape(u.shape[0], -1).any(axis=1)
+    if not has.any():
+        raise RuntimeError(f"no HF radar vectors in the {p.mean_hours + 6} h before {iso(end)}")
+    k = int(np.nonzero(has)[0][-1])
+    newest = ds.time.values[k]
+    in_mean = (ds.time.values > newest - np.timedelta64(p.mean_hours, "h")) & (
+        ds.time.values <= newest
+    )
+    mu, mv, n = cu.tidal_mean(u[in_mean], v[in_mean], p.mean_min_hours)
+
+    base = {
+        "sources": [HFR_DATASET.lower()],
+        "data_time": iso(newest),
+        "units": "m s-1",
+        "qc": {
+            "max_speed_m_s": p.max_speed,
+            "neighbor_max_diff_m_s": p.neighbor_max_diff,
+            "min_neighbors": p.min_neighbors,
+        },
+    }
+    out = []
+    for name, feats, extra in (
+        ("currents_hfr_1h", cu.arrow_features(lon, lat, u[k], v[k]), {"window_h": 1}),
+        (
+            "currents_hfr_25h",
+            cu.arrow_features(lon, lat, mu, mv, n),
+            {
+                "window_h": p.mean_hours,
+                "hours_in_window": int(in_mean.sum()),
+                "min_hours": p.mean_min_hours,
+            },
+        ),
+    ):
+        meta = {**base, **extra, "features": len(feats)}
+        out.append(
+            Vector(name, {"type": "FeatureCollection", "properties": meta, "features": feats}, meta)
+        )
+        log(f"currents: {name} {len(feats)} vectors, newest hour {iso(newest)}")
+    return out
+
+
 # Layers each group publishes, so a failed group can mark every one of them missing in the
 # manifest (the app looks layers up by name, not by group).
 def _sst_names(cfg: Config) -> list[str]:
@@ -296,10 +365,12 @@ def _sst_names(cfg: Config) -> list[str]:
 sst_composite.layer_names = _sst_names  # type: ignore[attr-defined]
 chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_interp"]  # type: ignore[attr-defined]
 mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
+hf_radar_currents.layer_names = lambda cfg: ["currents_hfr_1h", "currents_hfr_25h"]  # type: ignore[attr-defined]
 
 # name → (function, is an SST layer group). A run publishes only if an SST group succeeded.
 GROUPS = {
     "sst": (sst_composite, True),
     "chl": (chl_gapfree, False),
     "mur": (mur_background, False),
+    "currents": (hf_radar_currents, False),
 }

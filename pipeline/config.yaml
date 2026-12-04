@@ -45,6 +45,14 @@ isotherms:
   step_f: 0.5
   min_length_km: 5.0 # drop shorter contour pieces (speckle)
 
+currents:
+  # HF radar QC (HFRNet totals; docs/data-sources.md). Starting guesses — tune.
+  max_speed_m_s: 1.5 # drop faster vectors (~2.9 kn; the region's 99.9th pct was ~0.8 m/s on 2026-12-04)
+  neighbor_max_diff_m_s: 0.4 # drop vectors this far (vector difference) from their 8 neighbours' median
+  min_neighbors: 2 # drop vectors with fewer valid neighbours (isolated cells)
+  mean_hours: 25 # tidal mean window
+  mean_min_hours: 18 # a cell needs this many of the 25 hours for the mean
+
 display:
   # The app fits the SST colours to each run by default; Reset switches to this fixed range (°F),
   # so a colour always means the same temperature. MUR daily 2019–2025 over the region: min

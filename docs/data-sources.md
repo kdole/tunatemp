@@ -82,6 +82,8 @@ Notes
 
 Notes: coverage gaps vary hour to hour; offer a 25-h average to remove the tides. Don't extrapolate outside the coverage. The 2026-12-03 sample had a few implausibly fast vectors near Pt Arena, so a QC filter is needed (speed cap / neighbour consistency).
 
+Pipeline (Phase 4, ADR-020): group `currents` → `currents_hfr_1h`, `currents_hfr_25h` from `ucsdHfrW6`. Verified 2026-12-04 ~05 UTC: newest hour 00Z (≈5 h behind); 78 × 79 cells over the bbox (lat ascending, lon −180..180, ~0.0617° lon spacing), variables also include `DOPx`, `DOPy`, `hdop`, `number_of_sites`, `number_of_radials`. ~2,200–2,700 valid cells per hour; speed 50/90/99/99.9th pct 0.17/0.31/0.49/0.76 m/s, max 1.0. 1,745 cells had all 27 h, 3,274 never had data. QC (> 1.5 m/s, < 2 neighbours, > 0.4 m/s from neighbour median) dropped 0–0.7 % per hour. `water_u`/`water_v` in m s-1.
+
 ## Altimetry (sea-surface height, eddies)
 
 | Product | Access | Res | Behind | Status |

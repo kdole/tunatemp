@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { cToF, formatAgo, formatBreak, formatChl, formatLatLon, formatScenes, parseRunLabel, sourceName } from "./format";
+import {
+  cToF,
+  formatAgo,
+  formatBreak,
+  formatChl,
+  formatCurrent,
+  formatLatLon,
+  formatScenes,
+  parseRunLabel,
+  sourceName,
+} from "./format";
 
 describe("format", () => {
   it("converts and formats", () => {
@@ -22,5 +32,11 @@ describe("composite and break wording", () => {
     // 0.15 °C/km = 0.27 °F/km = 0.5 °F/nm
     expect(formatBreak({ dt_c: -0.8, grad_c_km: 0.15 })).toBe("1.4 °F break, 0.5 °F/nm");
     expect(formatBreak({})).toBe("temperature break");
+  });
+  it("formats currents in knots with a compass point", () => {
+    expect(formatCurrent(0.5, 0)).toBe("1.0 kn toward N");
+    expect(formatCurrent(0.25, 22)).toBe("0.5 kn toward NNE");
+    expect(formatCurrent(0.1, 359)).toBe("0.2 kn toward N");
+    expect(formatCurrent(1, 270)).toBe("1.9 kn toward W");
   });
 });

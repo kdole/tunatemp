@@ -63,7 +63,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - **Done when:** on the Phase 0 summer reference days with ≥ 50% cloud, breaks match what's visible in individual clear passes, and composite seams don't make fake breaks.
 
 ### Phase 4 — "Worth adding" layers
-- [ ] HF radar surface currents (hourly, ~6 km and 2 km): arrows/particles, with 25-h tidal-filtered option
+- [x] HF radar surface currents: 6 km hourly totals, QC'd, latest hour + 25-h mean as arrows (ADR-020, 2026-12-04). Later: 2 km nearshore, particles if wanted
 - [ ] Altimetry: sea-level anomaly + geostrophic currents (CMEMS L4 NRT); SWOT if a usable NRT product exists
 - [ ] Chlorophyll: combine observed PACE/OLCI/VIIRS with the CMEMS gap-free product; mark where the data is filled vs. observed
 - [ ] Optional: chlorophyll fronts (the gradient of log₁₀ chlorophyll)

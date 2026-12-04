@@ -71,3 +71,12 @@ export function formatBreak(p: { dt_c?: number | null; grad_c_km?: number | null
   if (typeof p.grad_c_km === "number") parts.push(`${(p.grad_c_km * 1.8 * KM_PER_NM).toFixed(1)} °F/nm`);
   return parts.join(", ") || "temperature break";
 }
+
+export const KNOTS_PER_M_S = 3600 / 1852;
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+/** A surface current for the tap readout: "0.8 kn toward NNE" (dir = where the water goes). */
+export function formatCurrent(speedMs: number, dirDeg: number): string {
+  const point = COMPASS[Math.round((((dirDeg % 360) + 360) % 360) / 22.5) % 16];
+  return `${(speedMs * KNOTS_PER_M_S).toFixed(1)} kn toward ${point}`;
+}

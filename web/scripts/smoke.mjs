@@ -79,7 +79,24 @@ const vectors = {
     ],
   },
   isotherms_24h: { type: "FeatureCollection", properties: { window_h: 24 }, features: [] },
+  currents_hfr_25h: currentsFixture(),
 };
+// HF radar arrows on a 0.06° grid over the whole bbox, flowing SSE at 0.3 m/s, with the
+// pipeline's thinning levels (currents.thin_level).
+function currentsFixture() {
+  const features = [];
+  for (let i = 0; b.lat_min + 0.06 * i <= b.lat_max; i++) {
+    for (let j = 0; b.lon_min + 0.06 * j <= b.lon_max; j++) {
+      const z = i % 4 === 0 && j % 4 === 0 ? 2 : i % 2 === 0 && j % 2 === 0 ? 1 : 0;
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [b.lon_min + 0.06 * j, b.lat_min + 0.06 * i] },
+        properties: { speed_m_s: 0.3, dir_deg: 160, z, hours: 25 },
+      });
+    }
+  }
+  return { type: "FeatureCollection", properties: { window_h: 25 }, features };
+}
 const layerEntry = (name, extra) => ({
   status: "ok", grid: `${prefix}${name}.grid.bin`, header: `${prefix}${name}.grid.json`, ...extra,
 });
@@ -101,6 +118,11 @@ const manifest = {
         mur_bg: layerEntry("mur_bg", { data_date: "2026-12-02" }),
         fronts_24h: { status: "ok", geojson: `${prefix}fronts_24h.geojson`, features: 1 },
         isotherms_24h: { status: "ok", geojson: `${prefix}isotherms_24h.geojson`, features: 0 },
+        currents_hfr_25h: {
+          status: "ok", geojson: `${prefix}currents_hfr_25h.geojson`, window_h: 25,
+          data_time: "2026-12-03T09:00:00Z", features: vectors.currents_hfr_25h.features.length,
+        },
+        currents_hfr_1h: { status: "missing", group: "currents", error: "fixture: no latest hour" },
         chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
         chl_interp: layerEntry("chl_interp", { filled_frac: 0.3 }),
       },
@@ -220,6 +242,30 @@ try {
   if (!refit.fit || refit.min !== fitted.min || refit.max !== fitted.max)
     problems.push(`Fit gave ${JSON.stringify(refit)}, expected ${JSON.stringify(fitted)}`);
   else console.log(`colour range: fit ${fitted.min}–${fitted.max}, reset 48–70, fit again ok`);
+
+  // HF radar currents (25 h mean): arrows load, a tap reads the current in knots.
+  await page.selectOption("#currents", "25h");
+  const arrows = await page
+    .waitForFunction(() => Number(document.documentElement.dataset.currents) > 0, null, { timeout: TIMEOUT_MS })
+    .then(() => page.evaluate(() => document.documentElement.dataset.currents))
+    .catch(() => null);
+  if (!arrows) problems.push("current arrows never loaded");
+  else {
+    await page.waitForTimeout(300); // let the symbol layer render before querying it
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+    const r = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+    if (!opts.live && !/Current 0\.6 kn toward SSE/.test(r ?? "")) problems.push(`no current in readout: ${r}`);
+    else console.log(`current arrows: ${arrows}; tap readout: ${r}`);
+    if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-currents.png") });
+  }
+  // The latest-hour layer is missing in the fixture: the status says so instead of failing.
+  if (!opts.live) {
+    await page.selectOption("#currents", "1h");
+    await page.waitForTimeout(300);
+    const st = await page.locator("#status").textContent();
+    if (!/Currents not available/.test(st ?? "")) problems.push(`missing currents not reported: ${st}`);
+  }
+  await page.selectOption("#currents", "off");
 
   // Switch to chlorophyll: still no errors.
   await page.locator('input[name="layer"][value="chl"]').check();

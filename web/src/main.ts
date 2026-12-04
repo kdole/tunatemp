@@ -10,6 +10,7 @@ import {
   formatAgo,
   formatBreak,
   formatChl,
+  formatCurrent,
   formatLatLon,
   formatScenes,
   formatTime,
@@ -36,6 +37,18 @@ const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 type LayerKey = "sst" | "chl";
 type Window = 24 | 72;
 type Overlay = "fronts" | "iso" | "mur" | "fade";
+type Currents = "off" | "1h" | "25h";
+const CURRENTS_LAYER: Record<Exclude<Currents, "off">, string> = {
+  "1h": "currents_hfr_1h",
+  "25h": "currents_hfr_25h",
+};
+// HF radar arrows thinned by zoom (pipeline `currents.thin_level`): every 4th cell when zoomed
+// out, every 2nd in between, all of them close in. Keeps arrows ~20–45 px apart.
+const CURRENT_TIERS = [
+  { id: "currents-z2", minLevel: 2, minzoom: 0, maxzoom: 7 },
+  { id: "currents-z1", minLevel: 1, minzoom: 7, maxzoom: 8 },
+  { id: "currents-z0", minLevel: 0, minzoom: 8, maxzoom: 24 },
+];
 
 interface LayerDef {
   grid: (w: Window) => string; // layer name in the manifest
@@ -86,6 +99,7 @@ const el = {
   units: $("units"),
   fit: $<HTMLButtonElement>("fit"),
   reset: $<HTMLButtonElement>("reset"),
+  currents: $<HTMLSelectElement>("currents"),
   status: $("status"),
   banner: $("banner"),
   overlays: {
@@ -102,12 +116,17 @@ const state = {
   layer: "sst" as LayerKey | "none",
   window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
   overlays: { fronts: true, iso: false, mur: true, fade: true } as Record<Overlay, boolean>,
+  currents: parseCurrents(localStorage.getItem("currents")),
   scales: {} as Record<LayerKey, Scale>,
   current: null as ValueGrid | null, // grid shown on the map
   age: null as ValueGrid | null, // its age grid (SST only), for fading
   mur: null as ValueGrid | null, // background under SST
   token: 0, // guards against out-of-order loads
 };
+
+function parseCurrents(v: string | null): Currents {
+  return v === "1h" || v === "25h" ? v : "off";
+}
 
 function scaleChoice(key: LayerKey): ScaleChoice {
   return parseChoice(localStorage.getItem(`scale.${key}`), LAYERS[key].defaultChoice);
@@ -137,6 +156,7 @@ for (const k of Object.keys(state.overlays) as Overlay[]) {
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="window"]')) {
   input.checked = Number(input.value) === state.window;
 }
+el.currents.value = state.currents;
 
 // --- Map ---------------------------------------------------------------------------------------
 
@@ -163,7 +183,7 @@ map.addControl(new maplibregl.ScaleControl({ unit: "nautical" }), "bottom-left")
 
 // State for the browser smoke test (scripts/smoke.mjs) and debugging:
 // <html data-map-state="loading|loaded|error" data-data-state="loading|loaded|error"
-//  data-fronts="<number of front lines drawn>">.
+//  data-fronts="<number of front lines drawn>" data-currents="<number of current arrows>">.
 const root = document.documentElement;
 root.dataset.mapState = "loading";
 root.dataset.dataState = "loading";
@@ -250,6 +270,30 @@ function addVectorLayers(): void {
     },
     below,
   );
+  map.addImage("current-arrow", arrowImage(), { pixelRatio: 2 });
+  map.addSource("currents", { type: "geojson", data: EMPTY });
+  for (const t of CURRENT_TIERS) {
+    map.addLayer(
+      {
+        id: t.id,
+        type: "symbol",
+        source: "currents",
+        minzoom: t.minzoom,
+        maxzoom: t.maxzoom,
+        filter: [">=", ["get", "z"], t.minLevel],
+        layout: {
+          "icon-image": "current-arrow",
+          "icon-rotate": ["get", "dir_deg"],
+          "icon-rotation-alignment": "map",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          // Arrow length by speed: 0.5 m/s (~1 kn) = full size.
+          "icon-size": ["interpolate", ["linear"], ["get", "speed_m_s"], 0, 0.35, 0.5, 1, 1, 1.4],
+        },
+      },
+      below,
+    );
+  }
   // Labels need the base style's glyphs (the smoke test's stub style has none).
   if (map.getStyle().glyphs) {
     map.addLayer({
@@ -271,6 +315,33 @@ function addVectorLayers(): void {
       },
     });
   }
+}
+
+/** A white arrow with a dark outline pointing north (up), drawn at 2× for sharp edges. */
+function arrowImage(): ImageData {
+  const w = 24;
+  const h = 44;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  const m = w / 2;
+  ctx.beginPath();
+  ctx.moveTo(m, 2); // tip
+  ctx.lineTo(w - 3, 18);
+  ctx.lineTo(m + 2.5, 18);
+  ctx.lineTo(m + 2.5, h - 2);
+  ctx.lineTo(m - 2.5, h - 2);
+  ctx.lineTo(m - 2.5, 18);
+  ctx.lineTo(3, 18);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#1d2b33";
+  ctx.stroke();
+  return ctx.getImageData(0, 0, w, h);
 }
 
 // --- Data loading --------------------------------------------------------------------------------
@@ -401,7 +472,7 @@ function draw(): void {
   }
 }
 
-function setVectors(id: "fronts" | "isotherms", fc: FeatureCollection | null): void {
+function setVectors(id: "fronts" | "isotherms" | "currents", fc: FeatureCollection | null): void {
   (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(fc ?? EMPTY);
 }
 
@@ -418,6 +489,7 @@ async function show(): Promise<void> {
   const vectors = Promise.all([
     state.overlays.fronts ? optional(loadVector(run, `fronts_${w}h`), "fronts") : null,
     state.overlays.iso ? optional(loadVector(run, `isotherms_${w}h`), "isotherms") : null,
+    state.currents !== "off" ? optional(loadVector(run, CURRENTS_LAYER[state.currents]), "currents") : null,
   ]);
 
   if (state.layer === "none") {
@@ -453,12 +525,14 @@ async function show(): Promise<void> {
     }
   }
 
-  const [fronts, iso] = await vectors;
+  const [fronts, iso, currents] = await vectors;
   await mapReady;
   if (token !== state.token) return;
   setVectors("fronts", fronts);
   setVectors("isotherms", iso);
+  setVectors("currents", currents);
   root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
+  root.dataset.currents = String(currents?.features.length ?? 0);
   if (state.layer === "none") root.dataset.dataState = "loaded";
 }
 
@@ -526,6 +600,16 @@ function updateStatus(): void {
       lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled}).`);
     } else {
       lines.push(`Chlorophyll not available in this run${errorOf(run, "chl")}.`);
+    }
+  }
+  if (state.currents !== "off") {
+    const c = okVector(run, CURRENTS_LAYER[state.currents]);
+    if (c) {
+      const when = c.data_time ? formatTime(new Date(c.data_time)) : "?";
+      const what = state.currents === "25h" ? `${c.window_h ?? 25} h mean to ${when}` : `hour of ${when}`;
+      lines.push(`HF radar currents: ${what}.`);
+    } else {
+      lines.push(`Currents not available in this run${errorOf(run, "currents")}.`);
     }
   }
   el.status.textContent = lines.join(" · ");
@@ -611,6 +695,11 @@ for (const k of Object.keys(el.overlays) as Overlay[]) {
     void show();
   });
 }
+el.currents.addEventListener("change", () => {
+  state.currents = parseCurrents(el.currents.value);
+  localStorage.setItem("currents", state.currents);
+  void show();
+});
 el.run.addEventListener("change", () => setRun(Number(el.run.value)));
 el.older.addEventListener("click", () => setRun(state.runIndex + 1));
 el.newer.addEventListener("click", () => setRun(state.runIndex - 1));
@@ -647,15 +736,14 @@ map.on("click", async (ev) => {
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
   const { x, y } = ev.point;
-  const near = map.getLayer("fronts")
-    ? map.queryRenderedFeatures(
-        [
-          [x - TAP_TOLERANCE_PX, y - TAP_TOLERANCE_PX],
-          [x + TAP_TOLERANCE_PX, y + TAP_TOLERANCE_PX],
-        ],
-        { layers: ["fronts"] },
-      )
-    : [];
+  const box: [[number, number], [number, number]] = [
+    [x - TAP_TOLERANCE_PX, y - TAP_TOLERANCE_PX],
+    [x + TAP_TOLERANCE_PX, y + TAP_TOLERANCE_PX],
+  ];
+  const near = map.getLayer("fronts") ? map.queryRenderedFeatures(box, { layers: ["fronts"] }) : [];
+  const arrowLayers = CURRENT_TIERS.map((t) => t.id).filter((id) => map.getLayer(id));
+  const arrows = state.currents !== "off" && arrowLayers.length ? map.queryRenderedFeatures(box, { layers: arrowLayers }) : [];
+  const arrow = nearest(arrows, ev.point);
 
   const div = document.createElement("div");
   div.className = "readout";
@@ -677,12 +765,29 @@ map.on("click", async (ev) => {
     }
   }
   if (near.length) line(`Break here: ${formatBreak(near[0].properties ?? {})}`);
+  if (arrow) {
+    const p = arrow.properties as { speed_m_s: number; dir_deg: number; hours?: number };
+    const how = state.currents === "25h" ? `${p.hours ?? "?"} h mean` : "latest hour";
+    line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} <span class="dim">(HF radar, ${how})</span>`);
+  }
   if (!Number.isNaN(chl)) {
     line(`Chl ${formatChl(chl)} mg/m³${interp === 1 ? ' <span class="dim">(gap-filled)</span>' : ""}`);
   }
   closePopup();
   popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);
 });
+
+/** The point feature closest to the tap, in screen pixels. */
+function nearest(features: maplibregl.MapGeoJSONFeature[], at: maplibregl.Point): maplibregl.MapGeoJSONFeature | null {
+  let best: maplibregl.MapGeoJSONFeature | null = null;
+  let bestD = Infinity;
+  for (const f of features) {
+    if (f.geometry.type !== "Point") continue;
+    const d = map.project(f.geometry.coordinates as [number, number]).dist(at);
+    if (d < bestD) [best, bestD] = [f, d];
+  }
+  return best;
+}
 
 // --- Start ---------------------------------------------------------------------------------------
 

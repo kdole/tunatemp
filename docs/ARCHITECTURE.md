@@ -76,7 +76,8 @@ runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run get
   sst_24h_age.grid.*  sst_24h_source.grid.*  sst_72h.grid.* ...  mur_bg.grid.*
   fronts_24h.geojson  isotherms_24h.geojson  fronts_72h.geojson ...  # gzip, Content-Encoding: gzip
   chl_gapfilled.grid.*  chl_interp.grid.*
-  currents_hfr.json   ssh.grid.bin           # Phase 4
+  currents_hfr_1h.geojson  currents_hfr_25h.geojson  # HF radar arrow points (ADR-020), gzip
+  ssh.grid.bin                           # Phase 4, later
 ```
 Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 
