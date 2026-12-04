@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-04 (Phase 4 started: HF radar currents built, not yet deployed)_
+_Last updated: 2026-12-04 (Phase 4: HF radar currents deployed)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,7 +21,7 @@ _Last updated: 2026-12-04 (Phase 4 started: HF radar currents built, not yet dep
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Phase 4 — HF radar currents (2026-12-04, ADR-020), built and tested locally, not yet committed/deployed.**
+- **Phase 4 — HF radar currents (2026-12-04, ADR-020), deployed 2026-12-04 (commit 6a0833b).** First Actions run (05Z, manual) published `currents_hfr_1h` (2,380 arrows) and `currents_hfr_25h` (2,279); live smoke passes (tap: "Current 0.2 kn toward SW"). Default Off confirmed by Krishna.
   - Pipeline: new group `currents` (`layers.hf_radar_currents`, numerics in `currents.py`) → `currents_hfr_1h` + `currents_hfr_25h` GeoJSON points from ERDDAP `ucsdHfrW6`. QC: speed cap, isolated cells, neighbour-median spikes (config `currents:`); ~0.3 % rejected per hour, all at coverage edges. 25 h mean needs ≥ 18 h per cell. ~2,300 arrows, ~20 KB each, ~5 s per run. Runs by default with the other groups.
   - Web: "Currents" selector in the overlay row (Off / 25 h mean / Latest hour; default Off, remembered), white arrows rotated to the flow and sized by speed, thinned by zoom; tap reads "Current 0.6 kn toward SSE (HF radar, 25 h mean)"; status line gives the newest hour or says it's missing.
   - Tests: pipeline +10 (`test_currents.py`: spike/fast/isolated/shear-line QC, tidal mean removes an M2 tide, min hours, thinning, direction); web +1 (`formatCurrent`); hermetic smoke now checks arrows load, the tap reads the current, and a missing currents layer is reported.
@@ -41,7 +41,7 @@ _Last updated: 2026-12-04 (Phase 4 started: HF radar currents built, not yet dep
 1. Check over the next day that the Worker starts a run every hour at :10 (Cloudflare dashboard → Workers → tunatemp-dispatch → Logs, and `gh run list -R kdole/tunatemp -w pipeline.yml`).
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
-4. **Phase 4:** commit + push the currents work, check the first Actions run publishes `currents_hfr_*`, and Krishna looks at the arrows on a phone (size, colour, default Off vs. 25 h mean). Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
+4. **Phase 4:** Krishna looks at the current arrows on a phone (size, colour). Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
 5. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
 
 ### Hand-off notes (2026-12-03)
