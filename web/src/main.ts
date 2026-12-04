@@ -10,6 +10,7 @@ import {
   formatAgo,
   formatBreak,
   formatChl,
+  formatCarried,
   formatChlObs,
   formatCurrent,
   formatLatLon,
@@ -630,7 +631,7 @@ function updateStatus(): void {
       const filled =
         typeof obs?.filled_frac === "number" ? `, ${Math.round(obs.filled_frac * 100)}% gap-filled` : "";
       const how = !obs ? "" : state.overlays.mur ? " Hatched = gap-filled." : " Observed cells only (Fill gaps is off).";
-      lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled}).${how}`);
+      lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled})${formatCarried(e.carried_from)}.${how}`);
     } else {
       lines.push(`Chlorophyll not available in this run${errorOf(run, "chl")}.`);
     }
@@ -639,8 +640,8 @@ function updateStatus(): void {
     if (e) {
       const m = typeof e.sla_regional_mean_m === "number" ? `${formatSigned(e.sla_regional_mean_m * 100)} cm` : "?";
       lines.push(
-        `Sea height for ${e.data_date ?? "?"} (Copernicus altimetry), relative to the area's average ` +
-          `(the whole area is ${m} vs. its long-term mean).`,
+        `Sea height for ${e.data_date ?? "?"} (Copernicus altimetry)${formatCarried(e.carried_from)}, ` +
+          `relative to the area's average (the whole area is ${m} vs. its long-term mean).`,
       );
     } else {
       lines.push(`Sea height not available in this run${errorOf(run, "ssh")}.`);
@@ -651,10 +652,10 @@ function updateStatus(): void {
     if (c) {
       const when = c.data_time ? formatTime(new Date(c.data_time)) : "?";
       if (state.currents === "geo") {
-        lines.push(`Geostrophic currents from altimetry for ${c.data_date ?? "?"}.`);
+        lines.push(`Geostrophic currents from altimetry for ${c.data_date ?? "?"}${formatCarried(c.carried_from)}.`);
       } else {
         const what = state.currents === "25h" ? `${c.window_h ?? 25} h mean to ${when}` : `hour of ${when}`;
-        lines.push(`HF radar currents: ${what}.`);
+        lines.push(`HF radar currents: ${what}${formatCarried(c.carried_from)}.`);
       }
     } else {
       const group = state.currents === "geo" ? "ssh" : "currents";

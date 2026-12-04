@@ -72,6 +72,9 @@ def test_time_range_past_newest_becomes_last():
     assert q.startswith("sst[(2023-11-14T00:00Z):(last)]")
     q = erddap.subset_query(info, ["sst"], BBOX, time=("2023-11-13T00:00", "2023-11-14T00:00"))
     assert q.startswith("sst[(2023-11-13T00:00):(2023-11-14T00:00)]")
+    # Exactly the advertised newest time also becomes (last) (upwell's metadata can run ahead).
+    q = erddap.subset_query(info, ["sst"], BBOX, time=("2023-11-14T00:00Z", "2023-11-14T22:13:20Z"))
+    assert q.startswith("sst[(2023-11-14T00:00Z):(last)]")
 
 
 def test_griddap_url_percent_encodes_brackets():
@@ -178,3 +181,64 @@ def test_describe_error_adds_url_and_cause():
     assert "[GET https://coastwatch.example/erddap/info/x/index.json]" in msg
     assert "(cause: TimeoutError: timed out)" in msg
     assert describe_error(ValueError("x")) == "ValueError: x"
+
+
+def test_unknown_dataset_404_is_not_retried_and_leaves_the_host_up():
+    import httpx
+
+    from tunatemp.util import NoRetry, with_retries
+
+    erddap.reset_hosts()
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(
+            404, text='Error { code=404; message="Not Found: Currently unknown datasetID=x"; }'
+        )
+
+    client = _mock_client(handler)
+    with pytest.raises(NoRetry, match="unknown datasetID"):
+        with_retries(
+            lambda: erddap.fetch_info(SERVER, "x", client), attempts=3, sleep=lambda s: None
+        )
+    assert len(calls) == 1
+    assert not erddap._hosts["example.org"].down
+    erddap.reset_hosts()
+
+
+def _info(server):
+    return erddap.DatasetInfo(server, "d", [])
+
+
+def test_from_servers_falls_back_to_the_next_server(monkeypatch, capsys):
+    from tunatemp.util import NoRetry
+
+    def fetch_info(server, dataset_id):
+        if "first" in server:
+            raise NoRetry("ERDDAP 403 blacklist")
+        return _info(server)
+
+    monkeypatch.setattr(erddap, "fetch_info", fetch_info)
+    got = erddap.from_servers(["https://first/erddap", "https://second/erddap"], "d", lambda i: i)
+    assert got.server == "https://second/erddap"
+    assert "first failed" in capsys.readouterr().out
+
+
+def test_from_servers_retries_only_if_some_server_might_recover(monkeypatch):
+    from tunatemp.util import NoRetry
+
+    servers = ["https://first/erddap", "https://second/erddap"]
+    monkeypatch.setattr(erddap, "fetch_info", lambda s, d: (_ for _ in ()).throw(NoRetry("403")))
+    with pytest.raises(NoRetry, match=r"first: NoRetry: 403 \| second: NoRetry: 403"):
+        erddap.from_servers(servers, "d", lambda i: i)
+
+    def mixed(server, dataset_id):
+        if "first" in server:
+            raise NoRetry("403")
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(erddap, "fetch_info", mixed)
+    with pytest.raises(RuntimeError, match="second: TimeoutError") as e:
+        erddap.from_servers(servers, "d", lambda i: i)
+    assert not isinstance(e.value, NoRetry)

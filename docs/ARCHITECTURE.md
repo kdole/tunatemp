@@ -55,7 +55,7 @@ tunatemp/
 
 Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 
-1. **Fetch** — for each source, request only the bbox and a time window (e.g. `T-72h → T`). Cache raw subsets on the runner for the duration of the run only. Each source fails independently.
+1. **Fetch** — for each source, request only the bbox and a time window (e.g. `T-72h → T`). Each source fails independently. SST scenes (one GOES-18 hour, one VIIRS granule) are kept in the **scene cache** (`cache.py`, ADR-024): R2 `cache/scenes/`, already on the analysis grid, so a run downloads only the hours/granules not seen before, and a source outage costs only the newest hours. GOES-18 comes from CoastWatch, else PO.DAAC; MUR and HF radar from CoastWatch, else upwell.
 2. **Regrid** — two grids, both from `config.yaml`:
    - *Analysis grid* (lon/lat) at the SST sources' native resolution (0.02° for ACSPO L3U/L3C). Compositing and front detection run here. Don't upsample before computing gradients: nearest-neighbour blocks create fake edges.
    - *Display grid*: same bbox, ~0.01° columns, **rows evenly spaced in Web Mercator y** (ADR-010), so the client can draw it as a MapLibre image without misplacing anything. Over 36.2–40.35° N, a plain lon/lat image would be off by up to ~3 km in the middle rows.
@@ -78,8 +78,9 @@ runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run get
   chl_gapfilled.grid.*  chl_obs_age_d.grid.*   # chl + days since each cell was observed (ADR-022)
   currents_hfr_1h.geojson  currents_hfr_25h.geojson  # HF radar arrow points (ADR-020), gzip
   ssh_anom.grid.*  ssh_currents.geojson  # altimetry: SLA − regional mean; geostrophic arrows (ADR-021)
+cache/scenes/v1/<grid hash>/<source>/<YYYYMMDDTHHMMSS>.npz  # SST scene cache (ADR-024), pruned by the pipeline
 ```
-Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
+Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. A layer reused from an earlier run (carry-forward, below) keeps pointing at that run's folder. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 
 ### Value grid format (`valuegrid.py`)
 - `<layer>.grid.bin`: little-endian int16, row-major, row 0 = north, gzip (served with `Content-Encoding: gzip`). Columns are linear in longitude; rows are linear in Web Mercator y between the bbox edges, so drawing it as an image with corners on the bbox lines it up exactly. 485 × 415 for the current region.
@@ -113,7 +114,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
   ]
 }
 ```
-Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead of `grid`/`header`, plus `features`, `window_h`, `data_time` (fronts also `total_km`, `method`, `params`). SST entries also carry `scenes` (per source), `newest` (per source), `granules_found`, and `source_errors` when a source failed but others delivered. A failed layer group appears under its group name (`sst`, `chl`, `mur`) with `status: missing`. `range` is the 2nd–98th percentile over open sea; `clear_frac` is the share of open-sea cells (MUR mask minus `exclude_water`) with data. Runs are newest first; `published` drives pruning.
+Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead of `grid`/`header`, plus `features`, `window_h`, `data_time` (fronts also `total_km`, `method`, `params`). SST entries also carry `scenes` (per source), `newest` (per source), `granules_found`, and `source_errors` when a source failed but others delivered. A failed layer group appears under its group name (`sst`, `chl`, `mur`) with `status: missing`, or `status: carried` plus `carried_from: "<t>"` when its layers were reused from run `<t>` (those layer entries keep `status: ok` and get `carried_from`). SST entries also have `fetch` (per source: scenes from the cache, new, and `via` coastwatch/podaac) and `source_notes` for a source that failed but was covered (fallback or cached scenes); `source_errors` only lists sources that delivered nothing. MUR and HF radar entries record the ERDDAP `server` used. `range` is the 2nd–98th percentile over open sea; `clear_frac` is the share of open-sea cells (MUR mask minus `exclude_water`) with data. Runs are newest first; `published` drives pruning.
 
 ## Frontend
 - MapLibre GL JS, plain TypeScript, Vite build. (`pmtiles` only if the base map uses it.)
@@ -141,7 +142,9 @@ CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.co
 ## Failure handling
 - Every source is wrapped: timeout, 3 retries with backoff, then marked `missing` in the manifest.
 - Each group also has a wall-clock limit and the run a budget (`config.yaml` `run:`, ADR-023): a hung group is abandoned and marked missing, and the run still publishes what succeeded before the 20 min job timeout.
-- An ERDDAP host that answers 403 (IP blacklist) or fails to connect 3 times in a row is skipped for the rest of the run (`erddap._get`), without retries. ERDDAP requests are IPv4-only.
+- An ERDDAP host that answers 403 (IP blacklist) or fails to connect 3 times in a row is skipped for the rest of the run (`erddap._get`), without retries. A 404 "Currently unknown datasetID" (dataset reloading) isn't retried on that host either. ERDDAP requests are IPv4-only.
+- Fallbacks (ADR-024): MUR and HF radar try CoastWatch then upwell (`erddap.from_servers`); GOES-18 tries CoastWatch then PO.DAAC; SST scenes already in the scene cache are never downloaded again.
+- Carry-forward (ADR-024): a non-SST group that still fails reuses its layers from the newest earlier run (including an earlier publish of the same hour) if that is at most `run.carry_forward_h[group]` hours older. The app adds "from the … run; this hour's download failed".
 - Diagnostics: every failure is logged with its URL and underlying cause (`util.describe_error`); the run prints a per-group summary table, appends it to the Actions job summary (`$GITHUB_STEP_SUMMARY`), and stores `info` (`duration_s`, per-group status/seconds, `ci_run` link to the Actions log) on the manifest run entry.
 - A run publishes if at least one SST layer succeeded; otherwise it exits non-zero (Actions emails on failure).
 - Frontend shows a staleness banner when `generated` is older than 12 h.

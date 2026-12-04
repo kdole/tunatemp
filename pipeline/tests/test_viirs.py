@@ -33,6 +33,11 @@ def fake(monkeypatch, outcomes):
         lambda name, cfg, s, e: [(f"{name}-{i}", ok) for i, ok in enumerate(outcomes[name])],
     )
     monkeypatch.setattr(viirs, "SHORT_NAMES", {"n20": "n20", "n21": "n21"})
+    monkeypatch.setattr(
+        viirs,
+        "granule_time",
+        lambda r: np.datetime64("2026-12-03T10:00:00") + np.timedelta64(int(r[0][4:]), "m"),
+    )
 
     def read(path, cfg, g, q):
         return np.datetime64("2026-12-03T10:00:00"), np.full(g.lat.shape + g.lon.shape, 15.0)
@@ -62,3 +67,25 @@ def test_every_download_failed_raises(monkeypatch):
     fake(monkeypatch, {"n20": [False], "n21": [False, False]})
     with pytest.raises(RuntimeError, match="n20: all 1 downloads failed.*n21: all 2"):
         viirs.fetch_scenes(cfg, START, AT, analysis_grid(cfg))
+
+
+def test_cached_granules_are_skipped_and_cloudy_ones_returned_as_empty(monkeypatch):
+    cfg = load_config()
+    fake(monkeypatch, {"n20": [True, True, True], "n21": [True]})
+    cached = {("n20", np.datetime64("2026-12-03T10:01:00"))}
+    got, found = viirs.fetch_granules(
+        cfg, START, AT, analysis_grid(cfg), skip=lambda p, t: (p, t) in cached
+    )
+    assert [(x.source, str(x.key_time)) for x in got] == [
+        ("n20", "2026-12-03T10:00:00"),
+        ("n20", "2026-12-03T10:02:00"),
+        ("n21", "2026-12-03T10:00:00"),
+    ]
+    assert found == {"n20": 3, "n20_cached": 1, "n21": 1}
+
+
+def test_everything_cached_downloads_nothing_and_does_not_raise(monkeypatch):
+    cfg = load_config()
+    fake(monkeypatch, {"n20": [False], "n21": [False]})  # downloads would fail
+    got, found = viirs.fetch_granules(cfg, START, AT, analysis_grid(cfg), skip=lambda p, t: True)
+    assert got == [] and found == {"n20": 1, "n20_cached": 1, "n21": 1, "n21_cached": 1}

@@ -3,8 +3,10 @@ import {
   cToF,
   formatAgo,
   formatBreak,
+  formatCarried,
   formatChl,
   formatChlObs,
+  formatTime,
   formatCurrent,
   formatLatLon,
   formatScenes,
@@ -60,5 +62,14 @@ describe("chlorophyll observed vs. filled", () => {
     expect(formatChlObs(1, "2026-12-03", null)).toBe("gap-filled");
     expect(formatChlObs(0, undefined, null)).toBe("observed");
     expect(formatChlObs(NaN, "2026-12-03", 7)).toBe("");
+  });
+});
+
+describe("reused layers", () => {
+  it("names the run a layer came from", () => {
+    const when = formatTime(new Date("2026-12-04T19:00:00Z"));
+    expect(formatCarried("2026-12-04T19Z")).toBe(` (from the ${when} run; this hour's download failed)`);
+    expect(formatCarried("odd")).toBe(" (from the odd run; this hour's download failed)");
+    expect(formatCarried(undefined)).toBe("");
   });
 });

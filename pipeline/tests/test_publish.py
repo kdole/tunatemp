@@ -203,3 +203,84 @@ def test_groups_after_the_budget_are_not_started(tmp_path, monkeypatch):
     at = datetime(2026, 12, 3, 15, tzinfo=UTC)
     assert run(cfg, at, LocalStore(tmp_path), group_fns=fns, attempts=1, sleep=lambda s: None) == 1
     assert calls == []
+
+
+def _ok(prefix, name, **extra):
+    return {"status": "ok", "grid": f"{prefix}{name}.grid.bin", "header": "h", **extra}
+
+
+def test_carry_forward_takes_the_newest_complete_run_within_the_limit():
+    from tunatemp.run import carry_forward
+
+    m = {
+        "runs": [
+            {"t": "2026-12-04T22Z", "layers": {"a": _ok("p22/", "a"), "b": _ok("p22/", "b")}},
+            {"t": "2026-12-04T20Z", "layers": {"a": _ok("p20/", "a"), "b": {"status": "missing"}}},
+            {
+                "t": "2026-12-04T19Z",
+                "layers": {
+                    "a": _ok("p17/", "a", carried_from="2026-12-04T17Z"),
+                    "b": _ok("p17/", "b", carried_from="2026-12-04T17Z"),
+                },
+            },
+            {"t": "2026-12-04T17Z", "layers": {"a": _ok("p17/", "a"), "b": _ok("p17/", "b")}},
+        ]
+    }
+    at = datetime(2026, 12, 4, 21, tzinfo=UTC)  # 22Z is after the run hour: ignored
+    layers, origin = carry_forward(m, at, ["a", "b"], 6)
+    assert origin == "2026-12-04T17Z"  # 20Z lacks b; 19Z had carried from 17Z
+    assert layers["a"]["grid"] == "p17/a.grid.bin" and layers["b"]["carried_from"] == origin
+    assert carry_forward(m, at, ["a", "b"], 3) is None  # 17Z data is 4 h old
+    assert carry_forward(None, at, ["a"], 6) is None
+    assert carry_forward(m, at, ["a"], 0) is None
+
+
+def _chl(ctx):
+    return [Layer("chl_x", np.full(ctx.grid.shape, 0.5), vg.CHL, {"data_date": "2026-12-02"})]
+
+
+_chl.layer_names = lambda cfg: ["chl_x"]  # type: ignore[attr-defined]
+
+
+def _chl_broken(ctx):
+    raise TimeoutError("copernicus down")
+
+
+_chl_broken.layer_names = lambda cfg: ["chl_x"]  # type: ignore[attr-defined]
+
+
+def test_failed_group_reuses_the_previous_runs_layers(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    ticks = iter(range(100))
+
+    class Clock(datetime):  # each publish a minute apart, so each gets its own folder
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 3, 16, 5, tzinfo=UTC) + timedelta(minutes=next(ticks))
+
+    monkeypatch.setattr("tunatemp.run.datetime", Clock)
+    store = LocalStore(tmp_path)
+    kw = {"attempts": 1, "sleep": lambda s: None}
+    t15 = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    assert (
+        run(CFG, t15, store, group_fns={"sst": (_fake_sst, True), "chl": (_chl, False)}, **kw) == 0
+    )
+    broken = {"sst": (_fake_sst, True), "chl": (_chl_broken, False)}
+    # Next hour: chl fails and the 15Z layer is reused.
+    assert run(CFG, t15 + timedelta(hours=1), store, group_fns=broken, **kw) == 0
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    r16, r15 = m["runs"]
+    assert r16["layers"]["chl_x"]["status"] == "ok"
+    assert r16["layers"]["chl_x"]["carried_from"] == "2026-12-03T15Z"
+    assert r16["layers"]["chl_x"]["grid"] == r15["layers"]["chl_x"]["grid"]
+    assert (
+        r16["layers"]["chl"]["status"] == "carried"
+        and "copernicus" in r16["layers"]["chl"]["error"]
+    )
+    assert r16["info"]["groups"]["chl"]["status"] == "carried"
+    # A re-run of 15Z that fails keeps the first 15Z publish's layer instead of losing it.
+    assert run(CFG, t15, store, group_fns=broken, **kw) == 0
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    r15b = next(r for r in m["runs"] if r["t"] == "2026-12-03T15Z")
+    assert r15b["prefix"] != r15["prefix"]
+    assert r15b["layers"]["chl_x"]["grid"] == r15["layers"]["chl_x"]["grid"]

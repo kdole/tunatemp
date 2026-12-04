@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import tempfile
 import warnings
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -66,58 +68,89 @@ def split_downloads(results: list) -> tuple[list, list[BaseException]]:
     return paths, [r for r in results if isinstance(r, BaseException)]
 
 
-def fetch_scenes(
+def granule_time(granule) -> np.datetime64:
+    """Start time from the catalogue (the scene cache's key, known before downloading)."""
+    begin = granule["umm"]["TemporalExtent"]["RangeDateTime"]["BeginningDateTime"]
+    return np.datetime64(begin.replace("Z", "")[:19], "s")
+
+
+@dataclass(frozen=True)
+class Granule:
+    source: str  # platform: n20 / n21
+    key_time: np.datetime64  # catalogue start time (cache key)
+    time: np.datetime64  # time in the file (scene time)
+    sst: np.ndarray | None  # None = no clear pixel over the bbox
+
+
+def fetch_granules(
     cfg: Config,
     start: datetime,
     end: datetime,
     g: LonLatGrid,
     platforms: tuple[str, ...] = ("n20", "n21"),
-) -> tuple[list[Scene], dict[str, int]]:
-    """Clear-containing passes with `start < time <= end`; also returns granules found per
-    platform (for the manifest)."""
+    skip: Callable[[str, np.datetime64], bool] = lambda plat, t: False,
+) -> tuple[list[Granule], dict[str, int]]:
+    """Every granule over the bbox starting in (start − 10 min, end] that `skip(platform,
+    start time)` doesn't rule out (the caller skips cached ones), read onto the analysis grid.
+    Also returns counts per platform for the manifest: `<p>` found, `<p>_cached` skipped,
+    `<p>_failed` failed to download. Raises only if every platform with granules to download
+    lost all of them."""
     import earthaccess
 
     earthaccess.login(strategy="environment")
     q_min = int(cfg["composite"]["quality_level_min"])
-    t0, t1 = (
-        np.datetime64(start.replace(tzinfo=None), "s"),
-        np.datetime64(end.replace(tzinfo=None), "s"),
-    )
-    scenes: list[Scene] = []
+    out: list[Granule] = []
     found: dict[str, int] = {}
-    all_failed: list[str] = []  # platforms with granules but no successful download
+    all_failed: list[str] = []  # platforms with granules to fetch but no successful download
+    tried = 0
     with tempfile.TemporaryDirectory() as tmp:
         for plat in platforms:
             res = _search(SHORT_NAMES[plat], cfg, start, end)
             found[plat] = len(res)
-            if not res:
+            todo = [r for r in res if not skip(plat, granule_time(r))]
+            if len(todo) < len(res):
+                found[f"{plat}_cached"] = len(res) - len(todo)
+            if not todo:
                 continue
+            tried += 1
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 # "ignore": a failed granule comes back as its exception, in its place, instead
                 # of aborting the rest (2026-12-04 13Z: one N20 granule answered 403 and all
                 # VIIRS was lost).
                 got = earthaccess.download(
-                    res,
+                    todo,
                     f"{tmp}/{plat}",
                     show_progress=False,
                     pqdm_kwargs={"exception_behaviour": "ignore"},
                 )
+            for r, item in zip(todo, got, strict=True):
+                if isinstance(item, BaseException):
+                    continue
+                t, sst = read_granule(str(item), cfg, g, q_min)
+                clear = sst if np.isfinite(sst).any() else None
+                out.append(Granule(plat, granule_time(r), t, clear))
             paths, failed = split_downloads(got)
             if failed:
                 log(
-                    f"sst: viirs {plat}: {len(failed)} of {len(res)} granules failed to download, "
-                    f"skipped (first: {describe_error(failed[0], 400)})",
+                    f"sst: viirs {plat}: {len(failed)} of {len(todo)} granules failed to "
+                    f"download, skipped (first: {describe_error(failed[0], 400)})",
                     "warning",
                 )
                 found[f"{plat}_failed"] = len(failed)
             if not paths:
                 why = failed[0] if failed else "no files"
-                all_failed.append(f"{plat}: all {len(res)} downloads failed ({why})")
-            for p in paths:
-                t, sst = read_granule(str(p), cfg, g, q_min)
-                if t0 < t <= t1 and np.isfinite(sst).any():
-                    scenes.append(Scene(plat, t, sst))
-    if all_failed and len(all_failed) == sum(1 for p in platforms if found.get(p)):
+                all_failed.append(f"{plat}: all {len(todo)} downloads failed ({why})")
+    if all_failed and len(all_failed) == tried:
         raise RuntimeError("; ".join(all_failed))
-    return scenes, found
+    return out, found
+
+
+def fetch_scenes(
+    cfg: Config, start: datetime, end: datetime, g: LonLatGrid
+) -> tuple[list[Scene], dict[str, int]]:
+    """Clear passes with `start < time <= end`, no cache (notebooks)."""
+    t0, t1 = (np.datetime64(t.replace(tzinfo=None), "s") for t in (start, end))
+    got, found = fetch_granules(cfg, start, end, g)
+    keep = [x for x in got if x.sst is not None and t0 < x.time <= t1]
+    return [Scene(x.source, x.time, x.sst) for x in keep], found

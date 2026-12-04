@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,8 +19,15 @@ import httpx
 import xarray as xr
 
 from tunatemp.config import BBox
-from tunatemp.util import NoRetry, describe_error
+from tunatemp.util import NoRetry, describe_error, log
 
+# NOAA SWFSC ERD runs two public ERDDAPs with the same NRT datasets under the same IDs (MUR,
+# HF radar; checked 2026-12-04: same newest times). Separate servers, separate blacklists; upwell
+# has no `goes_west`. ADR-024.
+PFEG = (
+    "https://coastwatch.pfeg.noaa.gov/erddap",
+    "https://upwell.pfeg.noaa.gov/erddap",
+)
 TIMEOUT = httpx.Timeout(30.0, connect=15.0, read=180.0)
 # Per-process (= per-run) host health. A host that answers 403 (CoastWatch's IP blacklist, which
 # hits shared GitHub runner IPs, 2026-12-04) or fails to connect this many requests in a row is
@@ -141,8 +149,33 @@ def _get(client: httpx.Client, url: str, what: str) -> httpx.Response:
         if r.status_code == 403:
             h.down = f"refused us with 403 ({e})"[:400]
             raise NoRetry(f"{e} [GET {url}]") from e
+        if r.status_code == 404 and "unknown datasetid" in r.text.lower():
+            # The dataset is being reloaded on this server (ucsdHfrW6, 2026-12-04 10Z and 21Z);
+            # retrying in 10–30 s didn't help. Another server is the way out.
+            raise NoRetry(f"{e} [GET {url}]") from e
         raise
     return r
+
+
+def from_servers[T](servers: Sequence[str], dataset_id: str, use: Callable[[DatasetInfo], T]) -> T:
+    """`use(fetch_info(server, dataset_id))` on the first server where both work. Raises NoRetry
+    only if every server failed with NoRetry (blacklisted, host down, dataset unknown), so the
+    caller's retries are spent only when one of them might recover."""
+    errors: list[tuple[str, Exception]] = []
+    for server in servers:
+        try:
+            return use(fetch_info(server, dataset_id))
+        except Exception as e:  # noqa: BLE001 — try the next server, report all at the end
+            errors.append((server, e))
+            if len(errors) < len(servers):
+                log(
+                    f"  {dataset_id}: {httpx.URL(server).host} failed "
+                    f"({describe_error(e, 300)}); trying the next server"
+                )
+    msg = " | ".join(f"{httpx.URL(s).host}: {describe_error(e, 400)}" for s, e in errors)
+    if all(isinstance(e, NoRetry) for _, e in errors):
+        raise NoRetry(msg)
+    raise RuntimeError(msg) from errors[-1][1]
 
 
 def check(r: httpx.Response, what: str) -> None:
@@ -201,8 +234,8 @@ def subset_query(
 ) -> str:
     """Build the griddap query string (after '?') for `variables` within `bbox`.
 
-    `time` is "last", an ISO time, or a (start, end) pair of ISO times. A range end after the
-    dataset's newest time becomes "(last)": ERDDAP rejects ranges past the axis maximum, and
+    `time` is "last", an ISO time, or a (start, end) pair of ISO times. A range end at or after
+    the dataset's newest time becomes "(last)": ERDDAP rejects ranges past the axis maximum, and
     "everything up to now" is the normal request for near-real-time data.
     Non-spatial, non-time dimensions (altitude, zlev, depth) take their first index.
     """
@@ -224,7 +257,10 @@ def subset_query(
                 elif isinstance(time, tuple):
                     end = time[1]
                     newest = info.time_coverage_end
-                    if newest is not None and _parse_iso(end) > newest:
+                    # At the newest time too: upwell's metadata can name a newer time than its
+                    # axis holds (ucsdHfrW6, 2026-12-04: 20Z advertised, data to 17Z), and an
+                    # explicit time past the axis is an error where "(last)" isn't.
+                    if newest is not None and _parse_iso(end) >= newest:
                         end = "last"
                     constraint += f"[({time[0]}):({end})]"
                 else:

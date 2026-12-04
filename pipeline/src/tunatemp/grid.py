@@ -150,7 +150,6 @@ def to_lonlat_grid(da: xr.DataArray, g: LonLatGrid) -> np.ndarray:
 
 # --- Land / open-sea mask ------------------------------------------------------------------------
 
-MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 MUR_DATASET = "jplMURSST41"
 MUR_MASK_TIME = "2025-08-01T09:00:00Z"  # the mask is static; any day works
 
@@ -192,8 +191,11 @@ def mur_mask(cfg: Config) -> xr.DataArray:
         return mask_from_npz(static)
     path = cache_dir() / f"{stem}.nc"
     if not path.exists():
-        info = erddap.fetch_info(MUR_SERVER, MUR_DATASET)
-        ds = erddap.fetch_subset(info, ["mask"], b, time=MUR_MASK_TIME)
+        ds = erddap.from_servers(
+            erddap.PFEG,
+            MUR_DATASET,
+            lambda info: erddap.fetch_subset(info, ["mask"], b, time=MUR_MASK_TIME),
+        )
         ds.mask.squeeze(drop=True).to_netcdf(path)
     with xr.open_dataarray(path) as m:
         return m.load()

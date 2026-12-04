@@ -36,6 +36,10 @@ class Store(Protocol):
 
     def get(self, key: str) -> bytes | None: ...
 
+    def list(self, prefix: str) -> list[str]: ...
+
+    def delete(self, keys: list[str]) -> None: ...
+
     def describe(self) -> str: ...
 
 
@@ -55,6 +59,18 @@ class LocalStore:
     def get(self, key: str) -> bytes | None:
         path = self.root / key
         return path.read_bytes() if path.exists() else None
+
+    def list(self, prefix: str) -> list[str]:
+        base = self.root / prefix
+        folder = base if prefix.endswith("/") else base.parent
+        if not folder.exists():
+            return []
+        keys = (p.relative_to(self.root).as_posix() for p in folder.rglob("*") if p.is_file())
+        return sorted(k for k in keys if k.startswith(prefix) and not k.endswith(".tmp"))
+
+    def delete(self, keys: list[str]) -> None:
+        for k in keys:
+            (self.root / k).unlink(missing_ok=True)
 
     def describe(self) -> str:
         return str(self.root)
@@ -99,6 +115,21 @@ class R2Store:
             return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
         except self.client.exceptions.NoSuchKey:
             return None
+
+    def list(self, prefix: str) -> list[str]:
+        keys: list[str] = []
+        for page in self.client.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=prefix
+        ):
+            keys += [o["Key"] for o in page.get("Contents", [])]
+        return keys
+
+    def delete(self, keys: list[str]) -> None:
+        for i in range(0, len(keys), 1000):  # S3 DeleteObjects limit
+            self.client.delete_objects(
+                Bucket=self.bucket,
+                Delete={"Objects": [{"Key": k} for k in keys[i : i + 1000]], "Quiet": True},
+            )
 
     def describe(self) -> str:
         return f"r2://{self.bucket}"

@@ -76,6 +76,16 @@ run:
   budget_s: 840
   sst_timeout_s: 420
   group_timeout_s: 240
+  # A group that fails reuses its layers from the newest earlier run that had them, if that run
+  # is at most this many hours older (ADR-024). The app shows each layer's own data date/time.
+  # Daily products can be a few days old; hourly currents go stale fast. SST is never reused
+  # (its scenes are cached instead, cache.py).
+  carry_forward_h: {mur: 72, chl: 72, ssh: 72, currents: 6}
+
+sources:
+  # GOES-18 fallback when CoastWatch fails: PO.DAAC hourly files are ~46 MB each, so download at
+  # most this many (newest first) of the hours missing from the scene cache.
+  goes_podaac_max_files: 24
 
 publish:
   retention_days: 30

@@ -65,6 +65,19 @@ export function formatChlObs(ageD: number, dataDate: string | undefined, lookbac
   return dataDate ? `gap-filled; last observed ${day(ageD)} (${before})` : `gap-filled; last observed ${before}`;
 }
 
+/** " (from the Thu 2 PM run; this hour's download failed)" for a layer reused from an earlier
+ * run, else "". */
+export function formatCarried(carriedFrom: unknown): string {
+  if (typeof carriedFrom !== "string") return "";
+  let when = carriedFrom;
+  try {
+    when = formatTime(parseRunLabel(carriedFrom));
+  } catch {
+    // keep the raw label
+  }
+  return ` (from the ${when} run; this hour's download failed)`;
+}
+
 const SOURCE_NAMES: Record<string, string> = { goes18: "GOES-18", n20: "NOAA-20", n21: "NOAA-21" };
 
 /** Pipeline source id ("goes18") → display name ("GOES-18"). */

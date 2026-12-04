@@ -18,14 +18,13 @@ import xarray as xr
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
 from tunatemp.grid import DisplayGrid, analysis_grid, open_sea_mask, regrid
+from tunatemp.publish import Store
 from tunatemp.util import describe_error, log, with_retries
 
-MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
 CHL_FLAG_INTERPOLATED = 2
 SSH_DATASET = "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D"  # ADR-021
-HFR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 HFR_DATASET = "ucsdHfrW6"  # IOOS HFRNet US West Coast hourly totals, 6 km
 
 
@@ -52,6 +51,7 @@ class Context:
     sea: np.ndarray | None  # open-sea mask on the display grid; None if it couldn't be built
     attempts: int = 3
     sleep: Callable[[float], None] = time.sleep
+    store: Store | None = None  # for the scene cache; None = download everything
 
 
 def _cmems() -> Any:
@@ -101,16 +101,23 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
     """
     from tunatemp import composite as cp
     from tunatemp import fronts as fr
+    from tunatemp.cache import SceneCache, id_time
     from tunatemp.sources import goes, viirs
 
     cfg = ctx.cfg
     windows = sorted(int(w) for w in cfg["composite"]["windows_h"])
     start = ctx.at - timedelta(hours=windows[-1])
     ag = analysis_grid(cfg)
+    q_min = int(cfg["composite"]["quality_level_min"])
+    t_start, at64 = _naive(start), _naive(ctx.at)
+    cache = SceneCache(ctx.store, ag, q_min)
+    podaac_max = int((cfg.raw.get("sources") or {}).get("goes_podaac_max_files", 24))
 
     scenes: list[cp.Scene] = []
     errors: dict[str, str] = {}
+    notes: dict[str, str] = {}
     granules: dict[str, int] = {}
+    fetch: dict[str, dict[str, Any]] = {}  # per source: scenes from cache / new, and from where
 
     def attempt(name: str, fn: Callable[[], Any]) -> Any:
         try:
@@ -120,20 +127,76 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
             log(f"sst: {name} failed: {errors[name]}", "warning")
             return None
 
+    # GOES-18: cached hours, then the missing ones from CoastWatch or else PO.DAAC.
     t0 = time.monotonic()
-    got = attempt("goes18", lambda: goes.fetch_scenes(cfg, start, ctx.at, ag))
-    if got is not None:
-        scenes += got
-        log(f"sst: goes18 {len(got)} scenes with clear pixels ({time.monotonic() - t0:.0f}s)")
+    cached = cache.load(goes.SOURCE, t_start, at64)
+    have = {id_time(i) for i in cache.ids(goes.SOURCE)}
+    missing = [h for h in goes.hours_in(start, ctx.at) if h not in have]
+    new: dict[np.datetime64, np.ndarray | None] = {}
+    via = None
+    if missing:
+        got = attempt(goes.SOURCE, lambda: goes.fetch_erddap(cfg, missing, ag))
+        via = "coastwatch"
+        if got is None:
+            first = errors.pop(goes.SOURCE)
+            got = attempt(goes.SOURCE, lambda: goes.fetch_podaac(cfg, missing, ag, podaac_max))
+            via = "podaac"
+            if got is not None:
+                notes[goes.SOURCE] = f"CoastWatch failed, used PO.DAAC: {first}"[:500]
+            else:
+                errors[goes.SOURCE] = f"CoastWatch: {first} | PO.DAAC: {errors[goes.SOURCE]}"[:900]
+        for h, sst in sorted((got or {}).items()):
+            cache.put(goes.SOURCE, h, sst)
+            new[h] = sst
+    fresh = [cp.Scene(goes.SOURCE, h, a) for h, a in new.items() if a is not None]
+    scenes += cached + fresh
+    fetch[goes.SOURCE] = {"cached": len(cached), "new": len(fresh), "missing_h": len(missing)}
+    if via and new:
+        fetch[goes.SOURCE]["via"] = via
+    log(
+        f"sst: goes18 {len(cached)} cached + {len(fresh)} new scenes with clear pixels "
+        f"({len(missing)} hours not cached, {len(new)} settled{f' via {via}' if via else ''}; "
+        f"{time.monotonic() - t0:.0f}s)"
+    )
+
+    # VIIRS: cached granules, then new ones (cached markers include cloudy granules).
     t0 = time.monotonic()
-    got = attempt("viirs", lambda: viirs.fetch_scenes(cfg, start, ctx.at, ag))
+    plats = ("n20", "n21")
+    cached_v = [s for p in plats for s in cache.load(p, t_start, at64)]
+    known = {p: {id_time(i) for i in cache.ids(p)} for p in plats}
+    got = attempt(
+        "viirs",
+        lambda: viirs.fetch_granules(
+            cfg, start, ctx.at, ag, plats, skip=lambda p, t: t in known[p]
+        ),
+    )
+    fresh_v: list[cp.Scene] = []
     if got is not None:
-        scenes += got[0]
-        granules = got[1]
-        log(
-            f"sst: viirs {len(got[0])} passes with clear pixels of {granules} granules "
-            f"({time.monotonic() - t0:.0f}s)"
-        )
+        new_g, granules = got
+        for x in new_g:
+            cache.put(x.source, x.time, x.sst, key_t=x.key_time)
+            if x.sst is not None and t_start < x.time <= at64:
+                fresh_v.append(cp.Scene(x.source, x.time, x.sst))
+    scenes += cached_v + fresh_v
+    for p in plats:
+        fetch[p] = {
+            "cached": sum(s.source == p for s in cached_v),
+            "new": sum(s.source == p for s in fresh_v),
+        }
+    log(
+        f"sst: viirs {len(cached_v)} cached + {len(fresh_v)} new passes with clear pixels "
+        f"(granules {granules}; {time.monotonic() - t0:.0f}s)"
+    )
+    pruned = cache.prune(t_start - np.timedelta64(24, "h"))
+    if cache.store is not None:
+        log(f"sst: scene cache: {cache.stored} stored, {pruned} pruned")
+
+    # A source that failed but still has cached scenes in the window is degraded, not missing.
+    for name in list(errors):
+        srcs = plats if name == "viirs" else (name,)
+        n = sum(fetch.get(src, {}).get("cached", 0) for src in srcs)
+        if n:
+            notes[name] = f"download failed, used {n} cached scenes: {errors.pop(name)}"[:600]
     if not scenes:
         raise RuntimeError(f"no SST scenes from any source: {errors or 'all scenes cloudy'}")
 
@@ -175,8 +238,10 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
             "newest": {k: iso(v) for k, v in sorted(c.newest.items())},
             "data_time": iso(newest),
             "data_time_note": "newest scene or pass in the window",
+            "fetch": fetch,
             **({"granules_found": granules} if granules else {}),
             **({"source_errors": errors} if errors else {}),
+            **({"source_notes": notes} if notes else {}),
         }
         sst_d = to_display(c.sst)
         age_d = to_display(c.age_h(at64))
@@ -228,11 +293,14 @@ def mur_background(ctx: Context) -> list[Layer]:
     muted background where the composite has no clear pixel. Never used for fronts."""
     from tunatemp.sources import erddap
 
-    info = erddap.fetch_info(MUR_SERVER, MUR_DATASET)
-    end = min(ctx.at, info.time_coverage_end or ctx.at)
-    ds = erddap.fetch_subset(
-        info, ["analysed_sst"], ctx.cfg.bbox, time=(iso(end - timedelta(days=4)), iso(end))
-    )
+    def get(info: erddap.DatasetInfo) -> tuple[xr.Dataset, str, datetime]:
+        end = min(ctx.at, info.time_coverage_end or ctx.at)
+        ds = erddap.fetch_subset(
+            info, ["analysed_sst"], ctx.cfg.bbox, time=(iso(end - timedelta(days=4)), iso(end))
+        )
+        return ds, info.server, end
+
+    ds, server, end = erddap.from_servers(erddap.PFEG, MUR_DATASET, get)
     # ERDDAP snaps range ends to the nearest timestep, so it can return a day after `end`.
     ds = ds.sel(time=ds.time.values <= _naive(end))
     if ds.sizes["time"] == 0:
@@ -246,6 +314,7 @@ def mur_background(ctx: Context) -> list[Layer]:
     meta = {
         "sources": ["mur41"],
         "data_date": str(np.datetime_as_string(day.time.values, unit="D")),
+        "server": server,
     }
     return [Layer("mur_bg", mur_d, vg.SST_C_COARSE, {**meta, **stats(mur_d, ctx.sea)})]
 
@@ -329,13 +398,17 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     from tunatemp.sources import erddap
 
     p = cu.CurrentParams.from_config(ctx.cfg.raw)
-    info = erddap.fetch_info(HFR_SERVER, HFR_DATASET)
-    end = min(ctx.at, info.time_coverage_end or ctx.at)
-    # A few hours more than the mean so a late-arriving newest hour still gets a full window.
-    start = end - timedelta(hours=p.mean_hours + 6)
-    ds = erddap.fetch_subset(
-        info, ["water_u", "water_v"], ctx.cfg.bbox, time=(iso(start), iso(end))
-    )
+
+    def get(info: erddap.DatasetInfo) -> tuple[xr.Dataset, str, datetime, datetime]:
+        end = min(ctx.at, info.time_coverage_end or ctx.at)
+        # A few hours more than the mean so a late-arriving newest hour still gets a full window.
+        start = end - timedelta(hours=p.mean_hours + 6)
+        ds = erddap.fetch_subset(
+            info, ["water_u", "water_v"], ctx.cfg.bbox, time=(iso(start), iso(end))
+        )
+        return ds, info.server, start, end
+
+    ds, server, start, end = erddap.from_servers(erddap.PFEG, HFR_DATASET, get)
     # ERDDAP snaps range ends to the nearest timestep: keep only hours in the window.
     t = ds.time.values
     ds = ds.sel(time=(t > _naive(start)) & (t <= _naive(end)))
@@ -359,6 +432,7 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     base = {
         "sources": [HFR_DATASET.lower()],
         "data_time": iso(newest),
+        "server": server,
         "units": "m s-1",
         "qc": {
             "max_speed_m_s": p.max_speed,

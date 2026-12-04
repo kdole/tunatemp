@@ -8,6 +8,10 @@ Each group also has a wall-clock limit (config `run:`), and the run stops starti
 its budget is used, so a hung source can't run into the Actions job timeout and lose the layers
 that did succeed (2026-12-04 18Z). A summary of every group (status, time, error) is printed,
 written to the Actions job summary and stored in the manifest run entry as `info`.
+
+A group that still fails reuses its layers from the newest earlier run that had them (an earlier
+publish of the same hour included), if those are at most `run.carry_forward_h[group]` hours old
+(ADR-024). The entries keep their files (immutable, kept 30 days) and get `carried_from`.
 """
 
 from __future__ import annotations
@@ -20,14 +24,14 @@ import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
 from tunatemp.grid import display_grid, open_sea_mask
 from tunatemp.layers import GROUPS, Context, Layer, Vector
-from tunatemp.publish import Store, publish_run
+from tunatemp.publish import MANIFEST_KEY, Store, publish_run, run_label
 from tunatemp.util import describe_error, log, with_retries
 
 # Below this many seconds left in the budget a group isn't started.
@@ -76,6 +80,34 @@ def call_with_timeout(fn: Callable[[], Any], timeout_s: float, name: str) -> Any
     return out["value"]
 
 
+def parse_label(t: str) -> datetime:
+    return datetime.strptime(t, "%Y-%m-%dT%HZ").replace(tzinfo=UTC)
+
+
+def carry_forward(
+    manifest: dict[str, Any] | None, at: datetime, layer_names: list[str], max_h: float
+) -> tuple[dict[str, dict[str, Any]], str] | None:
+    """The entries for `layer_names` from the newest run at or before `at` where all of them
+    were ok, marked `carried_from` (the run that made them, through earlier carries), if that run
+    is at most `max_h` hours before `at`. Pure."""
+    if not manifest or not layer_names or max_h <= 0:
+        return None
+    label = run_label(at)
+    for r in sorted(manifest.get("runs", []), key=lambda r: r["t"], reverse=True):
+        if r["t"] > label:
+            continue
+        found = [r.get("layers", {}).get(n) for n in layer_names]
+        if not all(e and e.get("status") == "ok" for e in found):
+            continue
+        origin = found[0].get("carried_from") or r["t"]  # type: ignore[union-attr]
+        if at - parse_label(origin) > timedelta(hours=max_h):
+            return None  # older runs only have older data
+        return {
+            n: {**e, "carried_from": origin} for n, e in zip(layer_names, found, strict=True)
+        }, origin  # type: ignore[dict-item]
+    return None
+
+
 def ci_run_url() -> str | None:
     env = os.environ
     if env.get("GITHUB_RUN_ID") and env.get("GITHUB_REPOSITORY"):
@@ -93,7 +125,8 @@ def summarize(at: datetime, groups: dict[str, dict[str, Any]], total_s: float, o
         "|---|---|---|---|",
     ]
     for name, g in groups.items():
-        detail = (g.get("error") or g.get("note") or "").replace("|", "/").replace("\n", " ")
+        detail = "; ".join(x for x in (g.get("note"), g.get("error")) if x)
+        detail = detail.replace("|", "/").replace("\n", " ")
         lines.append(f"| {name} | {g['status']} | {g['s']:.0f}s | {detail[:400]} |")
     return "\n".join(lines)
 
@@ -122,9 +155,14 @@ def run(
     except Exception as e:  # noqa: BLE001 — the mask only feeds statistics
         log(f"open-sea mask unavailable ({e}); skipping clear_frac/range", "warning")
         sea = None
-    ctx = Context(cfg=cfg, at=at, grid=grid, sea=sea, attempts=attempts, sleep=sleep)
+    ctx = Context(cfg=cfg, at=at, grid=grid, sea=sea, attempts=attempts, sleep=sleep, store=store)
     log(f"run {at:%Y-%m-%dT%HZ}: grid {grid.width}x{grid.height}, groups {names}")
 
+    carry_h = {
+        k: float(v) for k, v in ((cfg.raw.get("run") or {}).get("carry_forward_h") or {}).items()
+    }
+    old_manifest: dict[str, Any] | None = None
+    old_loaded = False
     files: dict[str, tuple[bytes, str, str | None]] = {}
     entries: dict[str, dict[str, Any]] = {}
     report: dict[str, dict[str, Any]] = {}
@@ -153,8 +191,20 @@ def run(
             report[name] = {"status": "missing", "s": time.monotonic() - g0, "error": err}
             entries[name] = {"status": "missing", "error": err}
             names_fn = getattr(fn, "layer_names", None)
-            for layer_name in names_fn(cfg) if names_fn else []:
+            layer_names = names_fn(cfg) if names_fn else []
+            for layer_name in layer_names:
                 entries[layer_name] = {"status": "missing", "group": name, "error": err}
+            if not is_sst and carry_h.get(name, 0) > 0:
+                if not old_loaded:
+                    old_manifest, old_loaded = _load_manifest(store), True
+                carried = carry_forward(old_manifest, at, layer_names, carry_h[name])
+                if carried:
+                    layers_c, origin = carried
+                    entries.update(layers_c)
+                    entries[name] = {"status": "carried", "carried_from": origin, "error": err}
+                    report[name]["status"] = "carried"
+                    report[name]["note"] = f"reused layers from the {origin} run"
+                    log(f"{name}: reusing its layers from the {origin} run")
             continue
         sst_ok |= is_sst
         for layer in layers:
@@ -227,10 +277,25 @@ def run(
         f"published {len(files)} files to {store.describe()}/{prefix} "
         f"({len(manifest['runs'])} runs in manifest) in {time.monotonic() - t0:.1f}s"
     )
-    missing = sum(1 for g in report.values() if g["status"] != "ok")
-    outcome = f"published, {missing} of {len(report)} groups missing" if missing else "published"
+    missing = sum(1 for g in report.values() if g["status"] == "missing")
+    carried = sum(1 for g in report.values() if g["status"] == "carried")
+    parts = [f"{missing} of {len(report)} groups missing"] if missing else []
+    parts += [f"{carried} reused from an earlier run"] if carried else []
+    outcome = ", ".join(["published", *parts])
     _report(summarize(at, report, time.monotonic() - t0, outcome))
     return 0
+
+
+def _load_manifest(store: Store) -> dict[str, Any] | None:
+    try:
+        data = store.get(MANIFEST_KEY)
+        return json.loads(data) if data else None
+    except Exception as e:  # noqa: BLE001 — only carry-forward needs it
+        log(
+            f"couldn't read the old manifest ({describe_error(e, 300)}); nothing to carry",
+            "warning",
+        )
+        return None
 
 
 def _note(layers: list[Layer | Vector]) -> str:
@@ -240,6 +305,9 @@ def _note(layers: list[Layer | Vector]) -> str:
         errs = layer.meta.get("source_errors")
         if errs:
             notes += [f"{k} failed: {v}" for k, v in errs.items()]
+        notes += [f"{k}: {v}" for k, v in (layer.meta.get("source_notes") or {}).items()]
+        if (server := layer.meta.get("server")) and "coastwatch" not in server:
+            notes.append(f"from {server}")
         found = layer.meta.get("granules_found") or {}
         notes += [f"{k} {v} granules" for k, v in found.items() if k.endswith("_failed")]
     return "; ".join(dict.fromkeys(notes))
