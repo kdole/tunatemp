@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-04 (Phase 4: HF radar currents and altimetry deployed)_
+_Last updated: 2026-12-04 (Phase 4: chlorophyll observed vs. filled pushed)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,12 @@ _Last updated: 2026-12-04 (Phase 4: HF radar currents and altimetry deployed)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Phase 4 — Chlorophyll observed vs. filled (2026-12-04, ADR-022). Built, tested locally, pushed 2026-12-04.**
+  - Finding: CMEMS gap-free is already multi-sensor (OLCI, VIIRS, MODIS; not PACE) and 50–84 % observed on clear days. PACE saw ≤ 25 %, added ≤ 3 % new cells, and reads 5–50 % higher, so it isn't merged. CMEMS latency is now ~D+1, like PACE.
+  - Pipeline: `chl_interp` (0/1) → `chl_obs_age_d` (days since last observed, 7-day lookback, `chlorophyll.obs_lookback_days`; meta `filled_frac`, `unseen_frac`). The chl request now covers 7 + lookback days. +1 test (`test_days_since_observed`).
+  - Web: on Chlorophyll, "Fill gaps" hatches filled cells (as for MUR) or, off, shows observed cells only; the status says which. Tap: "Chl 0.22 mg/m³ (observed Dec 3)" / "(gap-filled; last observed …)". Older runs' `chl_interp` still works. Tests: `markFilled`, `formatChlObs`; smoke checks the status, tap and Fill-gaps-off.
+  - Real data (local run 2026-12-04T17Z, Dec 3 chl, 18 % filled): hatching readable at 420×800.
+  - Consistency: chlorophyll is now masked to open sea like MUR (no lakes/SF Bay); overlay toggles that do nothing on the current layer are greyed (Fade old outside water temp, Fill gaps on sea height).
 - **Phase 4 — Altimetry (2026-12-04, ADR-021), deployed 2026-12-04 (commit 4dd27ce).** First Actions run (17Z, manual) published `ssh_anom` + `ssh_currents` (911 arrows); live smoke passes (fit ±16 cm, tap "Sea height +6 cm vs. area average").
   - Pipeline: group `ssh` (`layers.altimetry`) → `ssh_anom` value grid (SLA − regional mean, 1 mm, ~37 KB) + `ssh_currents` geostrophic arrows (~900, ~7 KB). ~8 s per run. Runs by default.
   - Web: "Sea height" layer (cm, blue–white–red, Fit symmetric about 0, Reset ±15 cm); Currents selector gains "Altimetry (daily)"; tap shows "Sea height +5 cm vs. area average"; status gives the day and the area's offset vs. its long-term mean.
@@ -46,7 +52,7 @@ _Last updated: 2026-12-04 (Phase 4: HF radar currents and altimetry deployed)_
 1. ~~Check the Worker starts a run every hour at :10~~ — confirmed 2026-12-04: every hour 10:10–16:10 UTC succeeded.
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
-4. **Phase 4:** Krishna looks at Sea height (and altimetry arrows) on a phone. Then chlorophyll observed vs. filled (last Phase 4 item). Altimetry follow-ups: height contours instead of/around the blocky coastal fill; SWOT-enhanced product. Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
+4. **Phase 4:** commit + deploy chlorophyll observed vs. filled, check one Actions run publishes `chl_obs_age_d`. Krishna looks at Sea height (and altimetry arrows) and the chl hatching on a phone. Optional: chlorophyll fronts (log₁₀ gradient). Altimetry follow-ups: height contours instead of/around the blocky coastal fill; SWOT-enhanced product. Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
 5. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
 
 ### Hand-off notes (2026-12-03)

@@ -62,7 +62,8 @@ const files = {
   sst_24h_source: grid("sst_24h_source", { scale: 1, offset: 0, transform: null, units: "1", codes: { 1: "goes18", 2: "n20", 3: "n21" } }, (x) => (x < 0.5 ? 1 : 2)),
   mur_bg: grid("mur_bg", { scale: 0.01, offset: 15, transform: null, units: "degC" }, (x) => 12 + 6 * x),
   chl_gapfilled: grid("chl_gapfilled", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => 10 ** (-1 + 2 * x)),
-  chl_interp: grid("chl_interp", { scale: 1, offset: 0, transform: null, units: "1" }, (x) => (x < 0.3 ? 1 : 0)),
+  // Days since observed: the west 30 % was gap-filled, last seen 3 days before.
+  chl_obs_age_d: grid("chl_obs_age_d", { scale: 1, offset: 0, transform: null, units: "1" }, (x) => (x < 0.3 ? 3 : 0)),
   // A 12 cm eddy high in the middle of the region.
   ssh_anom: grid("ssh_anom", { scale: 0.001, offset: 0, transform: null, units: "m" }, (x, y) =>
     0.12 * Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2) / 0.05) - 0.03),
@@ -127,7 +128,7 @@ const manifest = {
         },
         currents_hfr_1h: { status: "missing", group: "currents", error: "fixture: no latest hour" },
         chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
-        chl_interp: layerEntry("chl_interp", { filled_frac: 0.3 }),
+        chl_obs_age_d: layerEntry("chl_obs_age_d", { data_date: "2026-12-01", filled_frac: 0.3, lookback_days: 7 }),
         ssh_anom: layerEntry("ssh_anom", { data_date: "2026-12-03", range: [-0.03, 0.09], sla_regional_mean_m: 0.22 }),
       },
     },
@@ -276,7 +277,20 @@ try {
   await page.waitForTimeout(500);
   const status = await page.locator("#status").textContent();
   if (!/chlorophyll/i.test(status ?? "")) problems.push(`chl status missing: ${status}`);
+  else if (!/Hatched = gap-filled/.test(status ?? "")) problems.push(`chl status doesn't explain the hatching: ${status}`);
+  // The tap says whether the chlorophyll there was observed or filled.
+  await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+  const chlRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+  if (!/Chl [0-9.]+ mg\/m³ \((observed|gap-filled)/.test(chlRead ?? "")) problems.push(`chl readout without observed/filled: ${chlRead}`);
+  else console.log(`chl tap readout: ${chlRead}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl.png") });
+  // Fill gaps off → observed cells only.
+  await page.locator("#ov-mur").uncheck();
+  await page.waitForTimeout(300);
+  const obsOnly = await page.locator("#status").textContent();
+  if (!/Observed cells only/.test(obsOnly ?? "")) problems.push(`Fill gaps off on chl not reported: ${obsOnly}`);
+  if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl-observed.png") });
+  await page.locator("#ov-mur").check();
 
   // Sea height: symmetric fitted range, status names the day, the tap reads it in cm.
   await page.locator('input[name="layer"][value="ssh"]').check();

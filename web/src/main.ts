@@ -4,12 +4,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // import it explicitly as an asset URL; without this the map stays blank.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "./style.css";
-import { buildLut, colorize, fadeByAge, mute, rdbu, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
+import { buildLut, colorize, fadeByAge, markFilled, mute, rdbu, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
 import {
   cToF,
   formatAgo,
   formatBreak,
   formatChl,
+  formatChlObs,
   formatCurrent,
   formatLatLon,
   formatScenes,
@@ -137,6 +138,7 @@ const state = {
   current: null as ValueGrid | null, // grid shown on the map
   age: null as ValueGrid | null, // its age grid (SST only), for fading
   mur: null as ValueGrid | null, // background under SST
+  chlAge: null as ValueGrid | null, // days since each chl cell was last observed (0 = observed)
   token: 0, // guards against out-of-order loads
 };
 
@@ -469,6 +471,10 @@ function draw(): void {
       if (state.layer === "sst" && state.overlays.fade && state.age) {
         fadeByAge(rgba, state.age.values, state.window);
       }
+      // "Fill gaps" off on chlorophyll = observed cells only; on = filled cells hatched.
+      if (state.layer === "chl" && state.chlAge) {
+        markFilled(rgba, state.chlAge.values, g.header.width, !state.overlays.mur);
+      }
     },
     vectorFloor(),
   );
@@ -519,17 +525,20 @@ async function show(): Promise<void> {
       hide("mur");
     } else {
       const isSst = state.layer === "sst";
+      const chlAge = state.layer === "chl" ? chlAgeLayer(run) : null;
       try {
-        const [g, age, mur] = await Promise.all([
+        const [g, age, mur, obsAge] = await Promise.all([
           p,
           isSst && state.overlays.fade ? optional(loadGrid(run, `sst_${w}h_age`), "age") : null,
           isSst && state.overlays.mur ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
+          chlAge ? optional(loadGrid(run, chlAge), "chl observed/filled") : null,
         ]);
         await mapReady;
         if (token !== state.token) return;
         state.current = g;
         state.age = age;
         state.mur = mur;
+        state.chlAge = obsAge;
         draw();
         root.dataset.dataState = "loaded";
       } catch (e) {
@@ -553,6 +562,12 @@ async function show(): Promise<void> {
 }
 
 // --- Panel ---------------------------------------------------------------------------------------
+
+/** The chlorophyll observed/filled grid: days since observed, or (runs before 2026-12-04) a
+ * 0/1 filled flag, which `markFilled` and `formatChlObs` read the same way. */
+function chlAgeLayer(run: Run): string | null {
+  return ["chl_obs_age_d", "chl_interp"].find((n) => okLayer(run, n)) ?? null;
+}
 
 function currentRun(): Run | null {
   return state.manifest?.runs[state.runIndex] ?? null;
@@ -609,11 +624,13 @@ function updateStatus(): void {
     }
   } else if (state.layer === "chl") {
     const e = okLayer(run, "chl_gapfilled");
-    const interp = okLayer(run, "chl_interp");
+    const ageName = chlAgeLayer(run);
+    const obs = ageName ? okLayer(run, ageName) : null;
     if (e) {
       const filled =
-        typeof interp?.filled_frac === "number" ? `, ${Math.round(interp.filled_frac * 100)}% gap-filled` : "";
-      lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled}).`);
+        typeof obs?.filled_frac === "number" ? `, ${Math.round(obs.filled_frac * 100)}% gap-filled` : "";
+      const how = !obs ? "" : state.overlays.mur ? " Hatched = gap-filled." : " Observed cells only (Fill gaps is off).";
+      lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled}).${how}`);
     } else {
       lines.push(`Chlorophyll not available in this run${errorOf(run, "chl")}.`);
     }
@@ -646,14 +663,18 @@ function updateStatus(): void {
   }
   el.status.textContent = lines.join(" · ");
   const sst = state.layer === "sst";
+  const chl = state.layer === "chl";
   const has: Record<Overlay, boolean> = {
     fronts: !!okVector(run, `fronts_${w}h`),
     iso: !!okVector(run, `isotherms_${w}h`),
-    mur: !!okLayer(run, "mur_bg"),
+    mur: chl ? !!chlAgeLayer(run) : !!okLayer(run, "mur_bg"),
     fade: !!okLayer(run, `sst_${w}h_age`),
   };
+  // Grey out what has no effect here: Fade old is SST-only; Fill gaps works on SST and chl.
+  const applies: Record<Overlay, boolean> = { fronts: true, iso: true, mur: sst || chl, fade: sst };
   for (const k of Object.keys(has) as Overlay[]) {
-    el.overlays[k].parentElement!.classList.toggle("unavailable", sst && !has[k]);
+    const off = !applies[k] || ((sst || (chl && k === "mur")) && !has[k]);
+    el.overlays[k].parentElement!.classList.toggle("unavailable", off);
   }
 }
 
@@ -757,13 +778,14 @@ map.on("click", async (ev) => {
   if (!run) return;
   const { lng, lat } = ev.lngLat;
   const w = state.window;
-  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", "chl_interp", "mur_bg", "ssh_anom"];
+  const chlAge = chlAgeLayer(run);
+  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", chlAge ?? "", "mur_bg", "ssh_anom"];
   const grids = await Promise.allSettled(names.map((n) => loadGrid(run, n) ?? Promise.reject(new Error("n/a"))));
   const at = (i: number) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
-  const [sst, age, src, chl, interp, mur, ssh] = names.map((_, i) => at(i));
+  const [sst, age, src, chl, chlObsAge, mur, ssh] = names.map((_, i) => at(i));
   const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
@@ -805,7 +827,10 @@ map.on("click", async (ev) => {
   }
   if (!Number.isNaN(ssh)) line(`Sea height ${formatSigned(ssh * 100)} cm <span class="dim">vs. area average</span>`);
   if (!Number.isNaN(chl)) {
-    line(`Chl ${formatChl(chl)} mg/m³${interp === 1 ? ' <span class="dim">(gap-filled)</span>' : ""}`);
+    const e = okLayer(run, "chl_gapfilled");
+    const lookback = chlAge ? okLayer(run, chlAge)?.lookback_days : undefined;
+    const obs = formatChlObs(chlObsAge, e?.data_date as string | undefined, typeof lookback === "number" ? lookback : null);
+    line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(${obs})</span>` : ""}`);
   }
   closePopup();
   popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);

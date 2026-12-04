@@ -237,12 +237,30 @@ def mur_background(ctx: Context) -> list[Layer]:
     return [Layer("mur_bg", mur_d, vg.SST_C_COARSE, {**meta, **stats(mur_d, ctx.sea)})]
 
 
+def days_since_observed(flags: np.ndarray, days: np.ndarray, lookback_days: int) -> np.ndarray:
+    """Per cell, whole days from the last step of `days` back to the newest step in which the
+    CMEMS INTERPOLATED bit is clear (0 = observed on the newest day). Cells never observed in the
+    last `lookback_days` get `lookback_days + 1`. `flags` is (time, y, x), NaN/0 = no flags set;
+    land cells come out as observed and are masked by the caller."""
+    f = np.nan_to_num(np.asarray(flags, dtype=float)).astype(int)
+    observed = (f & CHL_FLAG_INTERPOLATED) == 0
+    d = np.asarray(days, dtype="datetime64[D]")
+    lag = (d[-1] - d).astype(int)  # days before the newest step
+    out = np.full(f.shape[1:], float(lookback_days + 1))
+    for k in np.argsort(-lag):  # oldest first, so newer observations overwrite
+        if lag[k] <= lookback_days:
+            out[observed[k]] = lag[k]
+    return out
+
+
 def chl_gapfree(ctx: Context) -> list[Layer]:
-    """Newest CMEMS gap-free daily chlorophyll (`chl_gapfilled`) and which cells were filled
-    by interpolation rather than observed (`chl_interp`, 1 = filled)."""
+    """Newest CMEMS gap-free daily chlorophyll (`chl_gapfilled`, multi-sensor: OLCI, VIIRS,
+    MODIS) and, per cell, how many days before that day it was last observed rather than filled
+    by interpolation (`chl_obs_age_d`: 0 = observed; `lookback_days + 1` = not in the lookback)."""
     import copernicusmarine
 
     b = ctx.cfg.bbox
+    lookback = int(ctx.cfg.raw.get("chlorophyll", {}).get("obs_lookback_days", 7))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         ds = copernicusmarine.open_dataset(
@@ -252,31 +270,40 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
             maximum_longitude=b.lon_max,
             minimum_latitude=b.lat_min,
             maximum_latitude=b.lat_max,
-            start_datetime=(ctx.at - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S"),
+            # Newest day within a week of the run, plus the lookback before it.
+            start_datetime=(ctx.at - timedelta(days=7 + lookback)).strftime("%Y-%m-%dT%H:%M:%S"),
             end_datetime=ctx.at.strftime("%Y-%m-%dT%H:%M:%S"),
         )
     if ds.sizes.get("time", 0) == 0:
         raise RuntimeError("no CMEMS chlorophyll in the 7 days before the run")
-    day = ds.isel(time=-1).load()
+    newest = ds.time.values[-1]
+    if newest < np.datetime64(ctx.at.replace(tzinfo=None)) - np.timedelta64(7, "D"):
+        raise RuntimeError("no CMEMS chlorophyll in the 7 days before the run")
+    ds = ds.sel(time=ds.time >= newest - np.timedelta64(lookback, "D")).load()
+    day = ds.isel(time=-1)
     chl = day.CHL.where(day.CHL > 0)
     log_d = regrid(np.log10(chl), ctx.grid.lon, ctx.grid.lat, "linear")
     chl_d = 10.0**log_d
-    flags = regrid(day.flags.fillna(0), ctx.grid.lon, ctx.grid.lat, "nearest")
-    interp = np.where(
-        np.isfinite(chl_d), (np.nan_to_num(flags).astype(int) & CHL_FLAG_INTERPOLATED) > 0, np.nan
-    ).astype(float)
+    if ctx.sea is not None:  # like MUR: open sea only (no lakes, reservoirs or SF Bay)
+        chl_d = np.where(ctx.sea, chl_d, np.nan)
+    age = xr.DataArray(
+        days_since_observed(ds.flags.values, ds.time.values, lookback), coords=day.CHL.coords
+    )
+    age_d = regrid(age, ctx.grid.lon, ctx.grid.lat, "nearest")
+    age_d = np.where(np.isfinite(chl_d), age_d, np.nan)
 
-    data_date = str(np.datetime_as_string(day.time.values, unit="D"))
+    data_date = str(np.datetime_as_string(newest, unit="D"))
     meta = {"sources": ["cmems_gapfree_multi"], "data_date": data_date}
-    filled = interp[np.isfinite(interp)]
+    valid = age_d[np.isfinite(age_d)]
+    age_meta = {
+        **meta,
+        "lookback_days": lookback,
+        "filled_frac": round(float((valid > 0).mean()), 3) if valid.size else None,
+        "unseen_frac": round(float((valid > lookback).mean()), 3) if valid.size else None,
+    }
     return [
         Layer("chl_gapfilled", chl_d, vg.CHL, {**meta, **stats(chl_d, ctx.sea)}),
-        Layer(
-            "chl_interp",
-            interp,
-            vg.FLAG,
-            {**meta, "filled_frac": round(float(filled.mean()), 3) if filled.size else None},
-        ),
+        Layer("chl_obs_age_d", age_d, vg.FLAG, age_meta),
     ]
 
 
@@ -431,7 +458,7 @@ def _sst_names(cfg: Config) -> list[str]:
 
 
 sst_composite.layer_names = _sst_names  # type: ignore[attr-defined]
-chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_interp"]  # type: ignore[attr-defined]
+chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_obs_age_d"]  # type: ignore[attr-defined]
 mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
 altimetry.layer_names = lambda cfg: ["ssh_anom", "ssh_currents"]  # type: ignore[attr-defined]
 hf_radar_currents.layer_names = lambda cfg: ["currents_hfr_1h", "currents_hfr_25h"]  # type: ignore[attr-defined]

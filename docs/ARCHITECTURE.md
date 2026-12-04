@@ -75,7 +75,7 @@ runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run get
   sst_24h.grid.bin  sst_24h.grid.json      # .bin uploaded with Content-Encoding: gzip
   sst_24h_age.grid.*  sst_24h_source.grid.*  sst_72h.grid.* ...  mur_bg.grid.*
   fronts_24h.geojson  isotherms_24h.geojson  fronts_72h.geojson ...  # gzip, Content-Encoding: gzip
-  chl_gapfilled.grid.*  chl_interp.grid.*
+  chl_gapfilled.grid.*  chl_obs_age_d.grid.*   # chl + days since each cell was observed (ADR-022)
   currents_hfr_1h.geojson  currents_hfr_25h.geojson  # HF radar arrow points (ADR-020), gzip
   ssh_anom.grid.*  ssh_currents.geojson  # altimetry: SLA − regional mean; geostrophic arrows (ADR-021)
 ```
@@ -84,7 +84,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
 ### Value grid format (`valuegrid.py`)
 - `<layer>.grid.bin`: little-endian int16, row-major, row 0 = north, gzip (served with `Content-Encoding: gzip`). Columns are linear in longitude; rows are linear in Web Mercator y between the bbox edges, so drawing it as an image with corners on the bbox lines it up exactly. 485 × 415 for the current region.
 - `<layer>.grid.json`: `{format, version, width, height, dtype, byte_order, row_order, rows, bbox, nodata: -32768, scale, offset, transform, units, layer, …layer metadata}`. Value = `raw * scale + offset`, then `10 ** v` if `transform == "log10"`.
-- Encodings: SST °C at 0.001 (offset 15), age hours at 0.01, chlorophyll log10 at 0.001 (0.23 %), flags as 0/1. Typical sizes: SST ~40 KB, age ~10 KB, chl ~120 KB gzipped.
+- Encodings: SST °C at 0.001 (offset 15), age hours at 0.01, chlorophyll log10 at 0.001 (0.23 %), flags and whole days (`chl_obs_age_d`) at 1. Typical sizes: SST ~40 KB, age ~10 KB, chl ~120 KB gzipped.
 
 ### Manifest (as built in Phase 1)
 ```json
@@ -106,7 +106,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
                     "range": [13.8, 18.9]},
         "sst_24h_age": {"…": "same shape, units h"},
         "chl_gapfilled": {"status": "ok", "data_date": "2026-12-01", "…": "…"},
-        "chl_interp": {"status": "ok", "filled_frac": 0.2, "…": "…"},
+        "chl_obs_age_d": {"status": "ok", "filled_frac": 0.18, "unseen_frac": 0.001, "lookback_days": 7, "…": "…"},
         "chl": {"status": "missing", "error": "TimeoutError: …"}
       }
     }

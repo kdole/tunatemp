@@ -48,6 +48,23 @@ export function formatChl(v: number): string {
   return v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : v.toFixed(0);
 }
 
+/** Where a chlorophyll value came from, for the tap readout. `ageD` = days before the data day
+ * (`YYYY-MM-DD`) the cell was last observed (0 = that day); `lookback` = how far the pipeline
+ * looked (null for older runs, which only flag filled vs. observed). */
+export function formatChlObs(ageD: number, dataDate: string | undefined, lookback: number | null): string {
+  const day = (back: number) => {
+    const d = new Date(`${dataDate}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - back);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  };
+  if (Number.isNaN(ageD)) return "";
+  if (ageD === 0) return dataDate ? `observed ${day(0)}` : "observed";
+  if (lookback == null) return "gap-filled";
+  if (ageD > lookback) return `gap-filled; not observed in the ${lookback} days before`;
+  const before = `${ageD} ${ageD === 1 ? "day" : "days"} before`;
+  return dataDate ? `gap-filled; last observed ${day(ageD)} (${before})` : `gap-filled; last observed ${before}`;
+}
+
 const SOURCE_NAMES: Record<string, string> = { goes18: "GOES-18", n20: "NOAA-20", n21: "NOAA-21" };
 
 /** Pipeline source id ("goes18") → display name ("GOES-18"). */

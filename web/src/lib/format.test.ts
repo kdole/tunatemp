@@ -4,6 +4,7 @@ import {
   formatAgo,
   formatBreak,
   formatChl,
+  formatChlObs,
   formatCurrent,
   formatLatLon,
   formatScenes,
@@ -44,5 +45,20 @@ describe("composite and break wording", () => {
     expect(formatSigned(7.6)).toBe("+8");
     expect(formatSigned(-2.6)).toBe("−3");
     expect(formatSigned(0.4)).toBe("0");
+  });
+});
+
+describe("chlorophyll observed vs. filled", () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  it("says when a cell was observed", () => {
+    expect(formatChlObs(0, "2026-12-03", 7)).toBe(`observed ${d("2026-12-03")}`);
+    expect(formatChlObs(1, "2026-12-03", 7)).toBe(`gap-filled; last observed ${d("2026-12-02")} (1 day before)`);
+    expect(formatChlObs(3, "2026-12-01", 7)).toBe(`gap-filled; last observed ${d("2026-11-28")} (3 days before)`);
+    expect(formatChlObs(8, "2026-12-03", 7)).toBe("gap-filled; not observed in the 7 days before");
+  });
+  it("handles older runs (filled flag only) and missing values", () => {
+    expect(formatChlObs(1, "2026-12-03", null)).toBe("gap-filled");
+    expect(formatChlObs(0, undefined, null)).toBe("observed");
+    expect(formatChlObs(NaN, "2026-12-03", 7)).toBe("");
   });
 });

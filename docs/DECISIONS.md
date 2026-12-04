@@ -147,3 +147,16 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 - `ssh_currents`: absolute geostrophic currents (`ugos`/`vgos`, not the anomaly `ugosa`/`vgosa`) as arrow points through the same code and app layers as HF radar (ADR-020). The grid is 2× coarser, so the thinning levels shift up one step (`thin_level(coarser=1)`). Shown via the Currents selector ("Altimetry (daily)").
 - Tap readout: "Sea height +5 cm vs. area average".
 **Consequences:** No data within roughly one cell (10–20 km) of the coast; the bilinear regrid falls back to nearest there, so the coastal edge is blocky at 12 km. That's honest about the resolution but looks crude; contours (e.g. every 5 cm) could replace or outline the fill later. Geostrophic currents miss wind-driven (Ekman) and tidal flow, so they can disagree with HF radar nearshore. The DUACS NRT "today" field is revised over the following days. SWOT-enhanced products are still to evaluate.
+
+## ADR-022 — Chlorophyll observed vs. filled: use CMEMS's own flags; don't merge PACE
+**2026-12-04 · Accepted**
+**Context:** Last Phase 4 item: "combine observed PACE/OLCI/VIIRS with the CMEMS gap-free product; mark where the data is filled vs. observed". Checked 2026-11-24…12-03 over the region (`docs/data-sources.md`):
+- The CMEMS gap-free L4 is already multi-sensor (OLCI-A/B, VIIRS NOAA-20/S-NPP, MODIS-Aqua; not PACE) and flags each cell per day as observed or interpolated (`flags` bit 2). Observed share: 50–84 % on clear days, 0–3 % on cloudy ones.
+- PACE OCI L3M daily saw 0–25 % of the region. Cells PACE saw that CMEMS filled: 0–283 a day (≤ 3 %).
+- Where both observed, PACE was higher than CMEMS by a median 0.02–0.18 in log10 (5–50 %), varying by day. Merging would draw false edges where the sources meet.
+- CMEMS now has day D by ~D+1 afternoon (2026-12-04 17 UTC had 12-03), the same as PACE NRT (~D+1 14–17 UTC). PACE isn't fresher.
+**Decision:**
+- Keep CMEMS gap-free as the only chlorophyll field, masked to open sea like MUR (no lakes, reservoirs or SF Bay). Don't merge PACE (or OLCI/VIIRS L3 from CoastWatch, already inside CMEMS).
+- Replace the 0/1 `chl_interp` grid with `chl_obs_age_d`: per cell, days before the data day it was last observed (0 = observed that day), from the CMEMS flags of the previous `chlorophyll.obs_lookback_days` (7) days. Cells not observed in the lookback get `lookback + 1`. Meta: `filled_frac`, `unseen_frac`, `lookback_days`.
+- App, Chlorophyll layer: "Fill gaps" on (default) hatches filled cells the same way as the MUR fill under SST; off shows observed cells only. Tap: "Chl 0.22 mg/m³ (observed Dec 3)" / "(gap-filled; last observed Dec 1 (2 days before))". Runs published before this have only `chl_interp`; the app reads it as filled/observed until those runs age out of the manifest.
+**Consequences:** One source, so no seams between sources, and the "observed" share is much larger than any single sensor gives. Lose PACE's few extra cells and its hyperspectral products. Revisit if PACE gets ahead of CMEMS on latency, if CMEMS adds PACE, or for a sharper (300 m OLCI / 1 km L2) observed layer (Phase 4 optional).

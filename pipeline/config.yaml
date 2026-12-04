@@ -53,6 +53,11 @@ currents:
   mean_hours: 25 # tidal mean window
   mean_min_hours: 18 # a cell needs this many of the 25 hours for the mean
 
+chlorophyll:
+  # CMEMS gap-free L4 flags each cell as observed or interpolated per day. The app marks filled
+  # cells and says how many days ago each was last observed, looking back this far (ADR-022).
+  obs_lookback_days: 7
+
 display:
   # The app fits the SST colours to each run by default; Reset switches to this fixed range (°F),
   # so a colour always means the same temperature. MUR daily 2019–2025 over the region: min

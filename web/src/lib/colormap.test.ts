@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLut, colorize, fadeByAge, mute, rdbu, scalePos, turbo, viridis } from "./colormap";
+import { buildLut, colorize, fadeByAge, markFilled, mute, rdbu, scalePos, turbo, viridis } from "./colormap";
 
 describe("ramps", () => {
   const near = (a: number[], b: number[], tol: number) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
@@ -56,5 +56,19 @@ describe("mute and fadeByAge", () => {
     expect(Math.abs(px[4] - 255 * 0.3)).toBeLessThanOrEqual(1); // halfway between 6 h and 24 h
     expect(Math.abs(px[8] - 255 * 0.6)).toBeLessThanOrEqual(1); // window edge
     expect(px[12]).toBe(0); // unknown age
+  });
+});
+
+describe("markFilled", () => {
+  const opaque = () => new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+  const age = new Float32Array([0, 2, NaN, 8]); // observed, filled, unknown, filled (not seen)
+  it("mutes only filled pixels, hatching every n-th diagonal", () => {
+    const px = markFilled(opaque(), age, 2, false, 0.5, 200, 2, 1.0);
+    // 2 × 2: pixel 1 (r0 c1) is off-diagonal → 0.5; pixel 3 (r1 c1) on the diagonal → full grey.
+    expect([px[0], px[4], px[8], px[12]]).toEqual([0, 100, 0, 200]);
+  });
+  it("hides filled pixels for an observed-only view", () => {
+    const px = markFilled(opaque(), age, 2, true);
+    expect([px[3], px[7], px[11], px[15]]).toEqual([255, 0, 255, 0]);
   });
 });

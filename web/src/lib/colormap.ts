@@ -132,6 +132,32 @@ export function mute(
   return rgba;
 }
 
+/** Chlorophyll: mark gap-filled pixels (`obsAge > 0`, days since last observed) with the same
+ * muted hatching as the SST gap fill, or make them transparent when `hide` (observed only). */
+export function markFilled(
+  rgba: Uint8ClampedArray,
+  obsAge: Float32Array,
+  width: number,
+  hide = false,
+  amount = 0.6,
+  grey = 225,
+  stripeEvery = 6,
+  stripeAmount = 0.85,
+): Uint8ClampedArray {
+  for (let i = 0; i < obsAge.length; i++) {
+    const o = i * 4;
+    if (rgba[o + 3] === 0 || !(obsAge[i] > 0)) continue;
+    if (hide) {
+      rgba[o + 3] = 0;
+      continue;
+    }
+    const stripe = ((i % width) + Math.floor(i / width)) % stripeEvery === 0;
+    const a = stripe ? stripeAmount : amount;
+    for (let k = 0; k < 3; k++) rgba[o + k] = rgba[o + k] * (1 - a) + grey * a;
+  }
+  return rgba;
+}
+
 /** Lighten pixels by how old they are: none up to `freshH`, then rising to `maxAmount` at
  * `windowH` (the oldest a pixel in the composite can be). NaN age leaves the pixel alone. */
 export function fadeByAge(

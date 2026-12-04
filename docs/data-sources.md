@@ -58,7 +58,7 @@ Notes
 
 | Layer | Product / dataset ID | Access | Res | Behind | Status |
 |---|---|---|---|---|---|
-| Gap-filled daily (**primary**, ADR-012; NRT keeps only ~3 weeks, so archived reference-day runs can't get chlorophyll — use `--layers sst mur`) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`: bit 1 = LAND, bit 2 = INTERPOLATED, so observed vs. filled comes for free) | `copernicusmarine.open_dataset` (lazy, bbox subset) | 4 km (0.0417°), 99×116 over the bbox | day D available ~D+2 05 UTC | ✅ |
+| Gap-filled daily (**primary**, ADR-012; NRT keeps only ~3 weeks, so archived reference-day runs can't get chlorophyll — use `--layers sst mur`) | CMEMS `OCEANCOLOUR_GLO_BGC_L4_NRT_009_102`, dataset `cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D`, variable `CHL` (+ `CHL_uncertainty`, `flags`: bit 1 = LAND, bit 2 = INTERPOLATED, so observed vs. filled comes for free) | `copernicusmarine.open_dataset` (lazy, bbox subset) | 4 km (0.0417°), 99×116 over the bbox | day D by ~D+1 afternoon (2026-12-04 17 UTC had 12-03; measured ~D+2 05 UTC on 2026-12-02) | ✅ |
 | Observed: PACE OCI | `PACE_OCI_L3M_BGC_NRT`, daily 4 km granule `PACE_OCI.YYYYMMDD.L3m.DAY.BGC.V3_2.4km.NRT.nc`, var `chlor_a` (chlor_a is in the BGC suite; there's no `…_L3M_CHL_NRT`). Global file, read lazily with `earthaccess.open` + h5netcdf. L2 swaths: `PACE_OCI_L2_BGC_NRT` | OB.DAAC via `earthaccess` | L3M 4 km; L2 ~1 km | day D available ~14–17 UTC on D+1 (measured) | ✅ L3M (6.5% clear on 2026-12-01); L2 🔎 |
 | Observed: Sentinel-3A / 3B OLCI | `noaacwS3AOLCIchlaDaily`, `noaacwS3BOLCIchlaDaily` (lat descending; has an `altitude` dim) | Central ERDDAP | 4 km | 65 h | ✅ (0–0.4% clear on the sample day) |
 | Observed: NOAA-20 VIIRS | `noaacwN20VIIRSchlaDaily` (WC mirror `nesdisVHNnoaa20chlaDaily` redirects to central) | Central ERDDAP | 4 km (0.0375°) | **15 days** (newest 2026-11-17; stalled?) | ⚠️ watch |
@@ -70,7 +70,9 @@ Notes
 Notes
 - MODIS-Aqua ❌ (degraded since 2023, mission ending) — ADR-008.
 - Display on a log scale (e.g. 0.05–10 mg/m³). Values within ~5 km of shore are unreliable (murky coastal water).
-- Mark observed vs. gap-filled pixels clearly in the UI (the CMEMS `flags` variable should say which pixels were interpolated; check).
+- Observed vs. gap-filled (ADR-022): CMEMS `flags` bit 2 (INTERPOLATED) is reliable per day. Pipeline layer `chl_obs_age_d` = days since each cell was last observed (7-day lookback).
+- CMEMS gap-free attributes (2026-12-04): `sensor_name` MODISA, VIIRSN, OLCIa, VIIRSJ1, OLCIb — **no PACE**. Observed share 2026-11-24…12-03: 3, 67, 63, 49, 37, 22, 0.3, 76, 84, 82 %.
+- PACE L3M vs. CMEMS on the same days: PACE clear 0–25 % of the region; PACE-clear-but-CMEMS-filled cells 0–283/day; median log10(PACE/CMEMS) where both observed +0.02…+0.18 (MAD 0.03–0.07), varying day to day. So PACE adds little coverage and a bias seam.
 
 ## Surface currents — HF radar
 
