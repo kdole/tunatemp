@@ -511,6 +511,9 @@ function updateStatus(): void {
       lines.push(`Newest clear pixel in ${e.window_h ?? w} h from ${scenes}${failed}. Newest ${scene}${clear}.`);
       const fr = okVector(run, `fronts_${w}h`);
       if (fr && typeof fr.features === "number") lines.push(`${fr.features} temperature breaks.`);
+      else if (state.overlays.fronts) lines.push("Temperature breaks not available in this run.");
+      if (state.overlays.iso && !okVector(run, `isotherms_${w}h`)) lines.push("Isotherms not available in this run.");
+      if (state.overlays.mur && !okLayer(run, "mur_bg")) lines.push("Gap fill (MUR) not available in this run.");
     } else {
       lines.push(`Water temp (${w} h) not available in this run${errorOf(run, "sst")}.`);
     }
@@ -526,6 +529,16 @@ function updateStatus(): void {
     }
   }
   el.status.textContent = lines.join(" · ");
+  const sst = state.layer === "sst";
+  const has: Record<Overlay, boolean> = {
+    fronts: !!okVector(run, `fronts_${w}h`),
+    iso: !!okVector(run, `isotherms_${w}h`),
+    mur: !!okLayer(run, "mur_bg"),
+    fade: !!okLayer(run, `sst_${w}h_age`),
+  };
+  for (const k of Object.keys(has) as Overlay[]) {
+    el.overlays[k].parentElement!.classList.toggle("unavailable", sst && !has[k]);
+  }
 }
 
 function errorOf(run: Run, group: string): string {

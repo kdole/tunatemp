@@ -7,6 +7,7 @@ query from it rather than assuming.
 
 from __future__ import annotations
 
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -94,19 +95,37 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
 
 
+def check(r: httpx.Response, what: str) -> None:
+    """Raise on an HTTP error, keeping the start of the body and the server header in the message.
+
+    ERDDAP explains bad queries in the body ("Error { ... message=... }"); a firewall block
+    (e.g. a 403 to GitHub Actions IPs, 2026-12-04) usually says who blocked and why.
+    """
+    if not r.is_error:
+        return
+    body = re.sub(r"<[^>]+>", " ", r.text[:2000])
+    body = " ".join(body.split())[:300]
+    server = r.headers.get("server", "?")
+    raise httpx.HTTPStatusError(
+        f"ERDDAP {r.status_code} for {what} (server: {server}): {body or r.url}",
+        request=r.request,
+        response=r,
+    )
+
+
 def fetch_info(server: str, dataset_id: str, client: httpx.Client | None = None) -> DatasetInfo:
     """Fetch dataset metadata, including the direction of the latitude axis."""
     own = client is None
     client = client or _client()
     try:
         r = client.get(f"{server.rstrip('/')}/info/{dataset_id}/index.json")
-        r.raise_for_status()
+        check(r, f"{dataset_id} info")
         info = parse_info(server, dataset_id, r.json())
         lat = info.dim(LAT_NAMES)
         if lat is not None and lat.actual_range is not None:
             # actual_range is (min, max); the first axis value tells us the direction.
             r = client.get(griddap_url(info, f"{lat.name}[0]", fmt="json"))
-            r.raise_for_status()
+            check(r, f"{dataset_id} latitude")
             first = r.json()["table"]["rows"][0][0]
             lat.descending = first > lat.actual_range[0]
         return info
@@ -200,14 +219,7 @@ def fetch_subset(
     client = client or _client()
     try:
         r = client.get(url)
-        if r.is_error:
-            # ERDDAP explains what's wrong in the body ("Error { ... message=... }").
-            detail = r.text[:500].replace("\n", " ") if "message=" in r.text else ""
-            raise httpx.HTTPStatusError(
-                f"ERDDAP {r.status_code} for {info.dataset_id}: {detail or url}",
-                request=r.request,
-                response=r,
-            )
+        check(r, info.dataset_id)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "subset.nc"
             path.write_bytes(r.content)

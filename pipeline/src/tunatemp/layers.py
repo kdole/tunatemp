@@ -277,6 +277,26 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
     ]
 
 
+# Layers each group publishes, so a failed group can mark every one of them missing in the
+# manifest (the app looks layers up by name, not by group).
+def _sst_names(cfg: Config) -> list[str]:
+    return [
+        n
+        for w in sorted(int(w) for w in cfg["composite"]["windows_h"])
+        for n in (
+            f"sst_{w}h",
+            f"sst_{w}h_age",
+            f"sst_{w}h_source",
+            f"fronts_{w}h",
+            f"isotherms_{w}h",
+        )
+    ]
+
+
+sst_composite.layer_names = _sst_names  # type: ignore[attr-defined]
+chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_interp"]  # type: ignore[attr-defined]
+mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
+
 # name → (function, is an SST layer group). A run publishes only if an SST group succeeded.
 GROUPS = {
     "sst": (sst_composite, True),

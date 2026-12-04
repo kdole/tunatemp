@@ -21,6 +21,7 @@ _Last updated: 2026-12-04 (Phase 3 deployed; Worker cron scheduling runs)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **CoastWatch ERDDAP blocks GitHub Actions (since 2026-12-04 ~05:00 UTC):** every request gets 403, so the runs have no GOES-18 (the 24 h composite is VIIRS only, ~28 % clear) and no MUR (no gap fill). It works from home, so the block is by IP. Done: committed land mask, per-layer missing entries, app notes for missing overlays, 403 body logged (ADR-019). Next: read the 403 body from the next run, then (a) Krishna emails erd.data@noaa.gov if it's a deliberate block, (b) try MUR from `upwell.pfeg.noaa.gov`, (c) if GOES stays blocked, GOES-18 L3C from PO.DAAC (earthaccess, like VIIRS).
 - **Phase 3 deployed (2026-12-03).** Commit 79e4332 + range fix. First Actions run (manual): 65 s total, GOES 31 s, VIIRS 33 granules in 12 s, 24 h composite 68 % clear, 5 fronts; live smoke passes (fronts drawn, tap names the sensor).
   - Pipeline `sst` group: every GOES-18 hour (ERDDAP) + every VIIRS N20/N21 L3U granule (PO.DAAC, whole-granule downloads, ADR-017) in 72 h → `composite.py` newest-clear per pixel for 24 h and 72 h → `sst_<W>h`, `_age`, `_source` grids (open sea only) + `fronts_<W>h` / `isotherms_<W>h` GeoJSON (gzip). Each source retries on its own; the group publishes if any source delivered (`source_errors` in the manifest otherwise).
   - Fronts: **gradient composite** (ADR-016) — per-scene gradients, newest usable per pixel, NMS + hysteresis + skeleton + tracing. Replaced the plan's seam suppression, which lost 18–29 % of clear pixels and real fronts along VIIRS cloud edges.
@@ -70,5 +71,5 @@ _Last updated: 2026-12-04 (Phase 3 deployed; Worker cron scheduling runs)_
 | Copernicus Marine login | none |
 | Cloudflare R2 API token `tunatemp-pipeline` (Object Read & Write, `tunatemp-data` only) | check in dashboard (created 2026-12-03) |
 | GitHub fine-grained PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; kdole/tunatemp: Actions RW only). If it expires, hourly runs stop | ~2027-12-04 (1 year from 2026-12-04; confirm in GitHub settings) |
-| Wrangler OAuth login (local only, for `npm run deploy` in `worker/`) | refreshes itself; `npx wrangler login` again if it lapses |
+| Wrangler OAuth login (local only, for `npm run deploy` / `wrangler secret put` in `worker/`) | logged out after deploy (2026-12-04); `npx wrangler login` when needed, `npx wrangler logout` after |
 | GitHub fine-grained PAT `tunatemp-cli` (local `gh` only; kdole/tunatemp: Actions RW, Secrets RW, Contents R, PRs RW) | ~2027-12-03 (1 year from 2026-12-03) |

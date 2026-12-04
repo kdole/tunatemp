@@ -163,18 +163,55 @@ def cache_dir() -> Path:
     return d
 
 
+STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
+
+
+def mask_from_npz(path: Path) -> xr.DataArray:
+    with np.load(path) as z:
+        return xr.DataArray(
+            z["mask"],
+            dims=("latitude", "longitude"),
+            coords={"latitude": z["latitude"], "longitude": z["longitude"]},
+            name="mask",
+        )
+
+
 def mur_mask(cfg: Config) -> xr.DataArray:
-    """MUR's 0.01° land/sea mask over the bbox (1 = open sea), cached on disk."""
+    """MUR's 0.01° land/sea mask over the bbox (1 = open sea).
+
+    The mask is static, so the configured region's copy is committed in `pipeline/static/`
+    (`save_static_mask`); runs never depend on ERDDAP for it (ADR-019). A new bbox falls back to
+    downloading it once into the cache.
+    """
     from tunatemp.sources import erddap
 
     b = cfg.bbox
-    path = cache_dir() / f"mur_mask_{b.lon_min}_{b.lat_min}_{b.lon_max}_{b.lat_max}.nc"
+    stem = f"mur_mask_{b.lon_min}_{b.lat_min}_{b.lon_max}_{b.lat_max}"
+    static = STATIC_DIR / f"{stem}.npz"
+    if static.exists():
+        return mask_from_npz(static)
+    path = cache_dir() / f"{stem}.nc"
     if not path.exists():
         info = erddap.fetch_info(MUR_SERVER, MUR_DATASET)
         ds = erddap.fetch_subset(info, ["mask"], b, time=MUR_MASK_TIME)
         ds.mask.squeeze(drop=True).to_netcdf(path)
     with xr.open_dataarray(path) as m:
         return m.load()
+
+
+def save_static_mask(cfg: Config) -> Path:
+    """Write the region's MUR mask to `pipeline/static/` (run once per new bbox, then commit)."""
+    b = cfg.bbox
+    m = mur_mask(cfg)
+    STATIC_DIR.mkdir(exist_ok=True)
+    out = STATIC_DIR / f"mur_mask_{b.lon_min}_{b.lat_min}_{b.lon_max}_{b.lat_max}.npz"
+    np.savez_compressed(
+        out,
+        mask=m.values.astype(np.int8),
+        latitude=m["latitude"].values,
+        longitude=m["longitude"].values,
+    )
+    return out
 
 
 def open_sea_mask(cfg: Config, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:

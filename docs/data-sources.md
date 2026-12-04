@@ -20,6 +20,7 @@ General notes
 - Two CoastWatch ERDDAPs:
   - Central: `https://coastwatch.noaa.gov/erddap/`. Gave intermittent **503s** on 2026-12-02 and is behind Drupal, so a bad request comes back as an HTML 404 page, not an ERDDAP error.
   - West Coast Node (SWFSC ERD): `https://coastwatch.pfeg.noaa.gov/erddap/`. Some of its `nesdis…`/`noaacw…` datasets are just **302 redirects** to the central server, so they fail the same way.
+    - **Returned 403 Forbidden to GitHub Actions runners** for every request (`/info/goes_west`, `/info/jplMURSST41`) on 2026-12-04 05:01 and 05:10 UTC, while the same URL and User-Agent worked from a home connection. So the block is by IP (Azure ranges?) and not by User-Agent. Runs on 2026-12-03 14:26 and 20:57 were fine. `erddap.check` now logs the 403 body and `Server` header to show who blocked and why. `jplMURSST41` is also on `https://upwell.pfeg.noaa.gov/erddap/` (same office); `goes_west` is on no other ERDDAP found (checked coastwatch.noaa.gov, polarwatch, PacIOOS).
 - PO.DAAC / OB.DAAC via `earthaccess` (Earthdata username/password; user tokens expire after 60 days). Catalogue lookups (CMR) need no login.
 - Copernicus Marine via the `copernicusmarine` toolbox (`describe` works without an account; downloads need one).
 - **S-NPP end of mission: 2026-11-02.** Every S-NPP-based product (VIIRS NPP SST, NPP chlorophyll, NPP+N20 DINEOF) has stopped.

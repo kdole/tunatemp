@@ -200,3 +200,9 @@ button.icon {
 .seg label {
   white-space: nowrap;
 }
+
+/* Overlay switched on but missing from this run (e.g. MUR when ERDDAP failed). */
+.overlays label.unavailable {
+  color: #8a949b;
+  text-decoration: line-through;
+}

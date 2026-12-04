@@ -129,3 +129,31 @@ def test_run_without_sst_publishes_nothing(tmp_path, monkeypatch):
     at = datetime(2026, 12, 3, 15, tzinfo=UTC) - timedelta(hours=1)
     rc = run(CFG, at, LocalStore(tmp_path), group_fns=fns, attempts=1, sleep=lambda s: None)
     assert rc == 1 and not (tmp_path / "manifest.json").exists()
+
+
+def test_failed_group_marks_each_of_its_layers_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+
+    def broken_mur(ctx):
+        raise TimeoutError("ERDDAP 403")
+
+    broken_mur.layer_names = lambda cfg: ["mur_bg"]
+    store = LocalStore(tmp_path)
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    fns = {"sst": (_fake_sst, True), "mur": (broken_mur, False)}
+    assert run(CFG, at, store, group_fns=fns, attempts=1, sleep=lambda s: None) == 0
+    layers = json.loads((tmp_path / "manifest.json").read_text())["runs"][0]["layers"]
+    assert layers["mur"]["status"] == "missing"
+    assert layers["mur_bg"] == {
+        "status": "missing",
+        "group": "mur",
+        "error": "TimeoutError: ERDDAP 403",
+    }
+
+
+def test_real_groups_declare_their_layer_names():
+    from tunatemp.layers import GROUPS
+
+    names = {g: fn.layer_names(CFG) for g, (fn, _) in GROUPS.items()}
+    assert names["mur"] == ["mur_bg"]
+    assert {"sst_24h", "sst_72h_age", "fronts_24h", "isotherms_72h"} <= set(names["sst"])

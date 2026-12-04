@@ -37,6 +37,7 @@ tunatemp/
 │   │   ├── publish.py         R2 upload (boto3 S3 API), manifest write
 │   │   ├── run.py             one run: layer groups with retries → publish
 │   │   └── cli.py             `tunatemp run --at <ts> [--layers ...]`
+│   ├── static/                small static inputs committed to git: the region's MUR land mask (ADR-019)
 │   ├── notebooks/             Phase 0 exploration (outputs stripped)
 │   └── tests/
 ├── web/                       Vite + TS app

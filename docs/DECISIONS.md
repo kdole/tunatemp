@@ -117,3 +117,13 @@ Append new entries; don't rewrite old ones — supersede them.
 
 The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the region. The minimum was 46.6 °F, 0.04 % of sea pixel-days were below 48 and 0.06 % above 70 (warm September days). 45–68 was also considered: it wastes ~3 °F at the bottom, and in September 3.5 % of the water is above 68. Chlorophyll keeps a fixed default (0.05–10 mg/m³, log scale), and Fit works the same way for it.
 **Consequences:** The default view shows each run with full contrast, but colours aren't comparable between runs. The legend shows the numbers, and Reset gives a fixed scale where colours are comparable. With the fixed range, a 1 °F break moves ~4.5 % along the colour bar: clear in the green–yellow middle, subtler in the deep blue and red ends. The temperature-break lines carry the breaks either way.
+
+## ADR-019 — Commit the region's land mask; record each layer of a failed group as missing
+**2026-12-04 · Accepted**
+**Context:** On 2026-12-04 CoastWatch ERDDAP returned 403 to GitHub Actions. The open-sea mask was downloaded from MUR on ERDDAP and cached with `actions/cache`, keyed on `config.yaml`. A config edit the day before invalidated the cache, so the mask couldn't be rebuilt. Without it the run had no clear-fraction or colour-range stats and no sea masking (inland water showed, fronts used all pixels). Separately, a failed group (here `mur`) left only a group entry (`"mur": missing`) in the manifest. The app looks layers up by name (`mur_bg`), so "Fill gaps" silently drew nothing.
+**Decision:**
+- Commit the mask for the configured bbox as `pipeline/static/mur_mask_<bbox>.npz` (int8 MUR mask flags plus lat/lon, 4.9 KB). `grid.mur_mask` loads it first and falls back to the cache, then to ERDDAP, for a new bbox. `grid.save_static_mask(cfg)` regenerates it. This is a deliberate, small exception to "never commit rasters": the mask is a static input like the config, not a data product.
+- Each group declares its layer names (`fn.layer_names(cfg)`). When a group fails, every one of its layers gets `{"status": "missing", "group", "error"}` alongside the group entry.
+- The app says when an overlay that's switched on is missing from the run ("Gap fill (MUR) not available in this run") and strikes its checkbox through.
+- ERDDAP HTTP errors keep the start of the response body and the `Server` header (`erddap.check`), so a block says who blocked and why.
+**Consequences:** The sea mask, stats and Fit colours no longer depend on ERDDAP. Changing the bbox means running `save_static_mask` and committing the new file; the old file can be deleted. GOES-18 and MUR still come from ERDDAP. If the block persists, see data-sources.md for the alternatives.

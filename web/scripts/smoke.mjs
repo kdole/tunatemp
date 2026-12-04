@@ -196,7 +196,9 @@ try {
     .textContent({ timeout: 10_000 })
     .catch(() => null);
   if (!readout) problems.push("tap showed no readout");
-  else if (!/°F/.test(readout)) problems.push(`readout has no °F reading: ${readout}`);
+  // Live data can be cloudy at the tap point; a "no clear view" readout is still a working readout.
+  else if (!/°F/.test(readout) && !(opts.live && /no clear view/.test(readout)))
+    problems.push(`readout has no °F reading: ${readout}`);
   else if (!opts.live && !/by NOAA-20/.test(readout)) problems.push(`readout doesn't name the sensor: ${readout}`);
   else console.log(`tap readout: ${readout}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot });

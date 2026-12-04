@@ -61,7 +61,11 @@ def run(
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             log(f"{name}: FAILED after {tries} attempt(s): {type(e).__name__}: {e}", "warning")
-            entries[name] = {"status": "missing", "error": f"{type(e).__name__}: {e}"[:300]}
+            err = f"{type(e).__name__}: {e}"[:300]
+            entries[name] = {"status": "missing", "error": err}
+            names_fn = getattr(fn, "layer_names", None)
+            for layer_name in names_fn(cfg) if names_fn else []:
+                entries[layer_name] = {"status": "missing", "group": name, "error": err}
             continue
         sst_ok |= is_sst
         for layer in layers:
