@@ -150,15 +150,19 @@ def publish_run(
     region: dict[str, Any],
     retention_days: int,
     now: datetime | None = None,
+    info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Upload `files` (name → (bytes, content type, content encoding)) under a new run folder,
-    then rewrite the manifest. `layers` entries may refer to files as `{prefix}name`."""
+    then rewrite the manifest. `layers` entries may refer to files as `{prefix}name`. `info`
+    (timings, CI run link) is stored on the run entry for debugging."""
     now = now or datetime.now(UTC)
     prefix = run_prefix(at, now)
     for name, (data, ctype, cenc) in files.items():
         store.put(prefix + name, data, ctype, CACHE_RUN, cenc)
     resolved = json.loads(json.dumps(layers).replace("{prefix}", prefix))
     run = {"t": run_label(at), "published": _iso(now), "prefix": prefix, "layers": resolved}
+    if info:
+        run["info"] = info
     old_bytes = store.get(MANIFEST_KEY)
     old = json.loads(old_bytes) if old_bytes else None
     manifest = update_manifest(old, run, region, now, retention_days)

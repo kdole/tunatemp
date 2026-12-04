@@ -157,3 +157,49 @@ def test_real_groups_declare_their_layer_names():
     names = {g: fn.layer_names(CFG) for g, (fn, _) in GROUPS.items()}
     assert names["mur"] == ["mur_bg"]
     assert {"sst_24h", "sst_72h_age", "fronts_24h", "isotherms_72h"} <= set(names["sst"])
+
+
+def test_hung_group_is_abandoned_and_the_run_still_publishes(tmp_path, monkeypatch):
+    import threading
+
+    from tunatemp.config import Config
+
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    release = threading.Event()
+
+    def hung(ctx):
+        release.wait(10)
+        return []
+
+    hung.layer_names = lambda cfg: ["chl_gapfilled"]
+    raw = {**CFG.raw, "run": {"budget_s": 600, "sst_timeout_s": 5, "group_timeout_s": 0.2}}
+    cfg = Config(bbox=CFG.bbox, raw=raw)
+    fns = {"sst": (_fake_sst, True), "chl": (hung, False)}
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    assert run(cfg, at, LocalStore(tmp_path), group_fns=fns, attempts=1, sleep=lambda s: None) == 0
+    release.set()
+    r = json.loads((tmp_path / "manifest.json").read_text())["runs"][0]
+    assert r["layers"]["chl"]["status"] == "missing"
+    assert "chl still running after 0s; abandoned" in r["layers"]["chl"]["error"]
+    assert r["layers"]["chl_gapfilled"]["status"] == "missing"
+    assert r["info"]["groups"]["sst"]["status"] == "ok"
+    assert r["info"]["groups"]["chl"]["status"] == "missing"
+    assert r["info"]["ci_run"] == "https://github.com/o/r/actions/runs/123"
+    summary = (tmp_path / "summary.md").read_text()
+    assert "published, 1 of 2 groups missing" in summary and "| chl | missing |" in summary
+
+
+def test_groups_after_the_budget_are_not_started(tmp_path, monkeypatch):
+    from tunatemp.config import Config
+
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    calls: list[int] = []
+    raw = {**CFG.raw, "run": {"budget_s": 10}}  # < MIN_GROUP_S: nothing may start
+    cfg = Config(bbox=CFG.bbox, raw=raw)
+    fns = {"sst": (_counted(calls), True)}
+    at = datetime(2026, 12, 3, 15, tzinfo=UTC)
+    assert run(cfg, at, LocalStore(tmp_path), group_fns=fns, attempts=1, sleep=lambda s: None) == 1
+    assert calls == []

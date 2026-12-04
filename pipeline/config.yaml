@@ -68,5 +68,14 @@ display:
   # 2026-12-04: 2nd–98th pct −12…+16 cm.
   ssh_range_cm: [-15, 15]
 
+run:
+  # Wall-clock limits so one hung source can't reach the Actions job timeout (20 min) and lose
+  # the whole run (2026-12-04 18Z: Copernicus connect timeouts, ~7 min per attempt). A group
+  # still running after its limit is abandoned and marked missing; once the budget is used no
+  # further group starts. Normal runs: sst 30–145 s, others < 15 s each.
+  budget_s: 840
+  sst_timeout_s: 420
+  group_timeout_s: 240
+
 publish:
   retention_days: 30

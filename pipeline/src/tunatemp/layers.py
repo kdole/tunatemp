@@ -18,7 +18,7 @@ import xarray as xr
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
 from tunatemp.grid import DisplayGrid, analysis_grid, open_sea_mask, regrid
-from tunatemp.util import log, with_retries
+from tunatemp.util import describe_error, log, with_retries
 
 MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 MUR_DATASET = "jplMURSST41"
@@ -52,6 +52,19 @@ class Context:
     sea: np.ndarray | None  # open-sea mask on the display grid; None if it couldn't be built
     attempts: int = 3
     sleep: Callable[[float], None] = time.sleep
+
+
+def _cmems() -> Any:
+    """Import the Copernicus Marine toolbox with shorter HTTP limits than its defaults (60 s
+    timeout × 5 retries, ~7 min before a dead host fails: 2026-12-04 18Z). Env vars are read at
+    import, so set them first; values already in the environment win."""
+    import os
+
+    os.environ.setdefault("COPERNICUSMARINE_HTTPS_TIMEOUT", "20")
+    os.environ.setdefault("COPERNICUSMARINE_HTTPS_RETRIES", "2")
+    import copernicusmarine
+
+    return copernicusmarine
 
 
 def iso(t: datetime | np.datetime64) -> str:
@@ -103,8 +116,8 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
         try:
             return with_retries(fn, attempts=ctx.attempts, sleep=ctx.sleep)
         except Exception as e:  # noqa: BLE001 — one source failing must not block the other
-            log(f"sst: {name} failed: {type(e).__name__}: {e}", "warning")
-            errors[name] = f"{type(e).__name__}: {e}"[:300]
+            errors[name] = describe_error(e, 500)
+            log(f"sst: {name} failed: {errors[name]}", "warning")
             return None
 
     t0 = time.monotonic()
@@ -257,7 +270,7 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
     """Newest CMEMS gap-free daily chlorophyll (`chl_gapfilled`, multi-sensor: OLCI, VIIRS,
     MODIS) and, per cell, how many days before that day it was last observed rather than filled
     by interpolation (`chl_obs_age_d`: 0 = observed; `lookback_days + 1` = not in the lookback)."""
-    import copernicusmarine
+    copernicusmarine = _cmems()
 
     b = ctx.cfg.bbox
     lookback = int(ctx.cfg.raw.get("chlorophyll", {}).get("obs_lookback_days", 7))
@@ -381,7 +394,7 @@ def altimetry(ctx: Context) -> list[Layer | Vector]:
     show as highs and lows around zero rather than a seasonal offset over everything.
     `ssh_currents`: absolute geostrophic currents (`ugos`, `vgos`) as arrow points, like the
     HF radar layers. Altimetry has no data within ~10–20 km of the coast."""
-    import copernicusmarine
+    copernicusmarine = _cmems()
 
     from tunatemp import currents as cu
 

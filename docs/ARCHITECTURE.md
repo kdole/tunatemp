@@ -140,5 +140,8 @@ CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.co
 
 ## Failure handling
 - Every source is wrapped: timeout, 3 retries with backoff, then marked `missing` in the manifest.
+- Each group also has a wall-clock limit and the run a budget (`config.yaml` `run:`, ADR-023): a hung group is abandoned and marked missing, and the run still publishes what succeeded before the 20 min job timeout.
+- An ERDDAP host that answers 403 (IP blacklist) or fails to connect 3 times in a row is skipped for the rest of the run (`erddap._get`), without retries. ERDDAP requests are IPv4-only.
+- Diagnostics: every failure is logged with its URL and underlying cause (`util.describe_error`); the run prints a per-group summary table, appends it to the Actions job summary (`$GITHUB_STEP_SUMMARY`), and stores `info` (`duration_s`, per-group status/seconds, `ci_run` link to the Actions log) on the manifest run entry.
 - A run publishes if at least one SST layer succeeded; otherwise it exits non-zero (Actions emails on failure).
 - Frontend shows a staleness banner when `generated` is older than 12 h.

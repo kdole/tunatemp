@@ -102,3 +102,79 @@ def test_info_fixture_roundtrip(tmp_path: Path):
     p.write_text(json.dumps(info_json()))
     info = erddap.parse_info(SERVER, "ds", json.loads(p.read_text()))
     assert info.dim(erddap.LON_NAMES).actual_range == (-179.99, 180.0)
+
+
+def _mock_client(handler):
+    import httpx
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_blacklist_403_is_not_retried_and_skips_the_host():
+    import httpx
+
+    from tunatemp.util import NoRetry, with_retries
+
+    erddap.reset_hosts()
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        return httpx.Response(
+            403, text='Error { message="Your IP address is on this ERDDAP\'s request blacklist." }'
+        )
+
+    client = _mock_client(handler)
+    with pytest.raises(NoRetry, match="blacklist"):
+        with_retries(
+            lambda: erddap.fetch_info(SERVER, "goes_west", client), attempts=3, sleep=lambda s: None
+        )
+    assert len(calls) == 1  # no retries
+    # A later group on the same host fails at once, without a request.
+    with pytest.raises(NoRetry, match="skipped jplMURSST41 info: example.org refused us with 403"):
+        erddap.fetch_info(SERVER, "jplMURSST41", client)
+    assert len(calls) == 1
+    erddap.reset_hosts()
+
+
+def test_host_marked_down_after_repeated_connect_failures():
+    import httpx
+
+    from tunatemp.util import NoRetry, with_retries
+
+    erddap.reset_hosts()
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        raise httpx.ConnectTimeout("timed out", request=req)
+
+    client = _mock_client(handler)
+    with pytest.raises(httpx.ConnectTimeout):
+        with_retries(
+            lambda: erddap.fetch_info(SERVER, "goes_west", client), attempts=3, sleep=lambda s: None
+        )
+    assert len(calls) == erddap.HOST_DOWN_AFTER
+    with pytest.raises(NoRetry, match="failed 3 requests in a row"):
+        erddap.fetch_info(SERVER, "ucsdHfrW6", client)
+    assert len(calls) == erddap.HOST_DOWN_AFTER
+    erddap.reset_hosts()
+
+
+def test_describe_error_adds_url_and_cause():
+    import httpx
+
+    from tunatemp.util import describe_error
+
+    req = httpx.Request("GET", "https://coastwatch.example/erddap/info/x/index.json")
+    try:
+        try:
+            raise TimeoutError("timed out")
+        except TimeoutError as inner:
+            raise httpx.ConnectError("[Errno 101] Network is unreachable", request=req) from inner
+    except httpx.ConnectError as e:
+        msg = describe_error(e)
+    assert msg.startswith("ConnectError: [Errno 101] Network is unreachable")
+    assert "[GET https://coastwatch.example/erddap/info/x/index.json]" in msg
+    assert "(cause: TimeoutError: timed out)" in msg
+    assert describe_error(ValueError("x")) == "ValueError: x"

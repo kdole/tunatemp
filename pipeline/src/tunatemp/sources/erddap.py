@@ -18,8 +18,22 @@ import httpx
 import xarray as xr
 
 from tunatemp.config import BBox
+from tunatemp.util import NoRetry, describe_error
 
-TIMEOUT = httpx.Timeout(30.0, read=180.0)
+TIMEOUT = httpx.Timeout(30.0, connect=15.0, read=180.0)
+# Per-process (= per-run) host health. A host that answers 403 (CoastWatch's IP blacklist, which
+# hits shared GitHub runner IPs, 2026-12-04) or fails to connect this many requests in a row is
+# skipped for the rest of the run instead of costing every later layer group its retries.
+HOST_DOWN_AFTER = 3
+
+
+@dataclass
+class _Host:
+    fails: int = 0  # connection failures in a row
+    down: str | None = None  # why the host is skipped for the rest of the run
+
+
+_hosts: dict[str, _Host] = {}
 USER_AGENT = "tunatemp-pipeline (+https://tunatemp.com)"
 
 LAT_NAMES = {"latitude", "lat"}
@@ -92,7 +106,43 @@ def parse_info(server: str, dataset_id: str, info_json: dict) -> DatasetInfo:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+    # IPv4 only: CoastWatch has an AAAA record but GitHub runners have no IPv6 route, so a failed
+    # IPv4 connect used to surface as "[Errno 101] Network is unreachable" (the IPv6 attempt's
+    # error) instead of the real timeout.
+    return httpx.Client(
+        timeout=TIMEOUT,
+        headers={"User-Agent": USER_AGENT},
+        follow_redirects=True,
+        transport=httpx.HTTPTransport(local_address="0.0.0.0"),
+    )
+
+
+def reset_hosts() -> None:
+    _hosts.clear()
+
+
+def _get(client: httpx.Client, url: str, what: str) -> httpx.Response:
+    """GET with the host health check above; raises like `check` on HTTP errors."""
+    host = httpx.URL(url).host
+    h = _hosts.setdefault(host, _Host())
+    if h.down:
+        raise NoRetry(f"skipped {what}: {host} {h.down}")
+    try:
+        r = client.get(url)
+    except httpx.TransportError as e:
+        h.fails += 1
+        if h.fails >= HOST_DOWN_AFTER:
+            h.down = f"failed {h.fails} requests in a row this run ({describe_error(e, 300)})"
+        raise
+    h.fails = 0
+    try:
+        check(r, what)
+    except httpx.HTTPStatusError as e:
+        if r.status_code == 403:
+            h.down = f"refused us with 403 ({e})"[:400]
+            raise NoRetry(f"{e} [GET {url}]") from e
+        raise
+    return r
 
 
 def check(r: httpx.Response, what: str) -> None:
@@ -104,7 +154,7 @@ def check(r: httpx.Response, what: str) -> None:
     if not r.is_error:
         return
     body = re.sub(r"<[^>]+>", " ", r.text[:2000])
-    body = " ".join(body.split())[:300]
+    body = " ".join(body.split())[:700]
     server = r.headers.get("server", "?")
     raise httpx.HTTPStatusError(
         f"ERDDAP {r.status_code} for {what} (server: {server}): {body or r.url}",
@@ -118,14 +168,14 @@ def fetch_info(server: str, dataset_id: str, client: httpx.Client | None = None)
     own = client is None
     client = client or _client()
     try:
-        r = client.get(f"{server.rstrip('/')}/info/{dataset_id}/index.json")
-        check(r, f"{dataset_id} info")
+        r = _get(client, f"{server.rstrip('/')}/info/{dataset_id}/index.json", f"{dataset_id} info")
         info = parse_info(server, dataset_id, r.json())
         lat = info.dim(LAT_NAMES)
         if lat is not None and lat.actual_range is not None:
             # actual_range is (min, max); the first axis value tells us the direction.
-            r = client.get(griddap_url(info, f"{lat.name}[0]", fmt="json"))
-            check(r, f"{dataset_id} latitude")
+            r = _get(
+                client, griddap_url(info, f"{lat.name}[0]", fmt="json"), f"{dataset_id} latitude"
+            )
             first = r.json()["table"]["rows"][0][0]
             lat.descending = first > lat.actual_range[0]
         return info
@@ -218,8 +268,7 @@ def fetch_subset(
     own = client is None
     client = client or _client()
     try:
-        r = client.get(url)
-        check(r, info.dataset_id)
+        r = _get(client, url, info.dataset_id)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "subset.nc"
             path.write_bytes(r.content)

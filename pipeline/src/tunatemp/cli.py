@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sys
+import threading
 from datetime import UTC, datetime
 
 from tunatemp.config import load_config
@@ -42,7 +45,14 @@ def main(argv: list[str] | None = None) -> int:
 
         at = parse_at(args.at)
         store = LocalStore(args.out) if args.out else R2Store()
-        return run_pipeline(cfg, at, store, groups=args.layers)
+        rc = run_pipeline(cfg, at, store, groups=args.layers)
+        if any(t.name.startswith("group-") for t in threading.enumerate()):
+            # A timed-out group's thread (and any pool threads it started) can't be stopped and
+            # would block interpreter exit; everything worth keeping is published by now.
+            print("exiting with abandoned group threads still running", flush=True)
+            sys.stdout.flush()
+            os._exit(rc)
+        return rc
     return 1
 
 

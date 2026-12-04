@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-04 (Phase 4: chlorophyll observed vs. filled pushed)_
+_Last updated: 2026-12-04 (chl observed vs. filled deployed; run review + reliability/diagnostics, ADR-023)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,15 @@ _Last updated: 2026-12-04 (Phase 4: chlorophyll observed vs. filled pushed)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Run review + reliability/diagnostics (2026-12-04, ADR-023).** Reviewed all 22 pipeline runs since 2026-12-03:
+  - 18:10: **cancelled at the 20 min job timeout, nothing published** — Copernicus metadata host (`s3.waw3-1.cloudferro.com`) wouldn't accept connections; toolbox defaults made each attempt ~7 min.
+  - 05:01, 05:10, 17:10: CoastWatch ERDDAP **IP blacklist** 403 → no GOES/MUR/currents (VIIRS-only SST, 28–55 % clear).
+  - 06:10, 08:10: CoastWatch unreachable, logged misleadingly as `[Errno 101] Network is unreachable` (IPv6 noise) → same losses, 7 min of retries.
+  - 13:10: one VIIRS granule 403 at PO.DAAC → all VIIRS dropped.
+  - 10:10 (and ~19 UTC from home): `ucsdHfrW6` temporarily unknown to ERDDAP (dataset reload) → no currents.
+  - The 17:10 scheduled run (blacklisted) **replaced** the good 17:00 manual run for hour 17Z: a re-run of an hour always wins, even if worse. Rare (manual runs only); not changed.
+  - Fixed: group/run time limits; ERDDAP IPv4-only + fail-fast per host (403 or 3 connect failures) without retries; Copernicus timeouts 20 s × 2; VIIRS skips failed granules; every error logged with URL + cause; per-group summary table in the log and the Actions job summary; manifest run `info` (timings, status, Actions run link). +8 tests (76 total).
+  - **Where to look next time:** Actions run page → job summary table; or `manifest.json` → `runs[].info.ci_run` → log. `layers.<group>.error` holds the full error.
 - **Phase 4 — Chlorophyll observed vs. filled (2026-12-04, ADR-022). Built, tested locally, pushed 2026-12-04.**
   - Finding: CMEMS gap-free is already multi-sensor (OLCI, VIIRS, MODIS; not PACE) and 50–84 % observed on clear days. PACE saw ≤ 25 %, added ≤ 3 % new cells, and reads 5–50 % higher, so it isn't merged. CMEMS latency is now ~D+1, like PACE.
   - Pipeline: `chl_interp` (0/1) → `chl_obs_age_d` (days since last observed, 7-day lookback, `chlorophyll.obs_lookback_days`; meta `filled_frac`, `unseen_frac`). The chl request now covers 7 + lookback days. +1 test (`test_days_since_observed`).
@@ -53,7 +62,8 @@ _Last updated: 2026-12-04 (Phase 4: chlorophyll observed vs. filled pushed)_
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
 4. **Phase 4:** commit + deploy chlorophyll observed vs. filled, check one Actions run publishes `chl_obs_age_d`. Krishna looks at Sea height (and altimetry arrows) and the chl hatching on a phone. Optional: chlorophyll fronts (log₁₀ gradient). Altimetry follow-ups: height contours instead of/around the blocky coastal fill; SWOT-enhanced product. Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
-5. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
+5. Reliability: fallbacks for CoastWatch data when blacklisted/down (ADR-023): MUR from `upwell.pfeg.noaa.gov`, GOES-18 L3C from PO.DAAC (earthaccess), HF radar from NDBC THREDDS (`hfradar_uswc_6km`). Then check a week of `runs[].info` for how often each group is missing.
+6. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
 
 ### Hand-off notes (2026-12-03)
 - Re-running an hour **replaces that hour's whole manifest entry**, so `--layers mur` alone drops the SST layers for that hour. Re-run all groups (or `sst mur` for archive dates, since CMEMS chlorophyll NRT only keeps ~3 weeks).
