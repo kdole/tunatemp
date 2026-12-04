@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLut, colorize, fadeByAge, mute, scalePos, turbo, viridis } from "./colormap";
+import { buildLut, colorize, fadeByAge, mute, rdbu, scalePos, turbo, viridis } from "./colormap";
 
 describe("ramps", () => {
   const near = (a: number[], b: number[], tol: number) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
@@ -11,6 +11,10 @@ describe("ramps", () => {
     expect(r > 100 && g < 40 && b < 40).toBe(true);
     const [r0, , b0] = turbo(0.1); // blue end
     expect(b0 > r0).toBe(true);
+    expect(rdbu(0)).toEqual([5, 48, 97]);
+    expect(rdbu(0.5)).toEqual([247, 247, 247]); // zero anomaly is white
+    expect(rdbu(1)).toEqual([103, 0, 31]);
+    expect(rdbu(0.05)).toEqual([19, 75, 135]); // halfway between the first two stops
   });
 });
 

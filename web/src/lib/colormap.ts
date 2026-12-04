@@ -40,6 +40,32 @@ export const viridis: Ramp = (t) => {
   return to255(ch(0), ch(1), ch(2));
 };
 
+/** Piecewise-linear ramp through evenly spaced colour stops. */
+function stops(colors: RGB[]): Ramp {
+  return (t) => {
+    const x = clamp01(t) * (colors.length - 1);
+    const i = Math.min(Math.floor(x), colors.length - 2);
+    const f = x - i;
+    const [a, b] = [colors[i], colors[i + 1]];
+    return [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * f)) as RGB;
+  };
+}
+
+/** ColorBrewer RdBu, reversed (blue low, white middle, red high). Used for sea height. */
+export const rdbu: Ramp = stops([
+  [5, 48, 97],
+  [33, 102, 172],
+  [67, 147, 195],
+  [146, 197, 222],
+  [209, 229, 240],
+  [247, 247, 247],
+  [253, 219, 199],
+  [244, 165, 130],
+  [214, 96, 77],
+  [178, 24, 43],
+  [103, 0, 31],
+]);
+
 export interface Scale {
   min: number; // display units (°F, mg/m³)
   max: number;

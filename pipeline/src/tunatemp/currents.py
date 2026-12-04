@@ -85,15 +85,18 @@ def tidal_mean(
     return np.where(keep, mu, np.nan), np.where(keep, mv, np.nan), n
 
 
-def thin_level(shape: tuple[int, int]) -> np.ndarray:
+def thin_level(shape: tuple[int, int], coarser: int = 0) -> np.ndarray:
     """Per-cell thinning level for zoomed-out maps: 2 on every 4th row and column, 1 on every
-    2nd, else 0. The app shows levels ≥ 2 when zoomed out, ≥ 1 in between, all when close."""
+    2nd, else 0. The app shows levels ≥ 2 when zoomed out, ≥ 1 in between, all when close.
+
+    The tiers suit the 6 km HF radar grid. For a grid 2^k times coarser pass `coarser=k`: levels
+    shift up by k (capped at 2), so arrows stay about as far apart on screen."""
     i = np.arange(shape[0])[:, None]
     j = np.arange(shape[1])[None, :]
     lvl = np.zeros(shape, np.int8)
     lvl[(i % 2 == 0) & (j % 2 == 0)] = 1
     lvl[(i % 4 == 0) & (j % 4 == 0)] = 2
-    return lvl
+    return np.minimum(lvl + coarser, 2).astype(np.int8)
 
 
 def arrow_features(
@@ -102,10 +105,11 @@ def arrow_features(
     u: np.ndarray,
     v: np.ndarray,
     hours: np.ndarray | None = None,
+    coarser: int = 0,
 ) -> list[dict[str, Any]]:
     """GeoJSON Point features, one per valid cell: `speed_m_s`, `dir_deg` (direction the water
     flows toward, clockwise from north), `z` (thinning level) and, for a mean, `hours`."""
-    lvl = thin_level(u.shape)
+    lvl = thin_level(u.shape, coarser)
     speed = np.hypot(u, v)
     direction = np.degrees(np.arctan2(u, v)) % 360
     feats = []

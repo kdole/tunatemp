@@ -64,7 +64,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 
 ### Phase 4 — "Worth adding" layers
 - [x] HF radar surface currents: 6 km hourly totals, QC'd, latest hour + 25-h mean as arrows (ADR-020, 2026-12-04). Later: 2 km nearshore, particles if wanted
-- [ ] Altimetry: sea-level anomaly + geostrophic currents (CMEMS L4 NRT); SWOT if a usable NRT product exists
+- [x] Altimetry: sea-level anomaly (minus regional mean) + geostrophic current arrows, CMEMS L4 NRT (ADR-021, 2026-12-04). Later: SWOT-enhanced product, height contours
 - [ ] Chlorophyll: combine observed PACE/OLCI/VIIRS with the CMEMS gap-free product; mark where the data is filled vs. observed
 - [ ] Optional: chlorophyll fronts (the gradient of log₁₀ chlorophyll)
 

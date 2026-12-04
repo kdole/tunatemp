@@ -7,6 +7,7 @@ import {
   formatCurrent,
   formatLatLon,
   formatScenes,
+  formatSigned,
   parseRunLabel,
   sourceName,
 } from "./format";
@@ -38,5 +39,10 @@ describe("composite and break wording", () => {
     expect(formatCurrent(0.25, 22)).toBe("0.5 kn toward NNE");
     expect(formatCurrent(0.1, 359)).toBe("0.2 kn toward N");
     expect(formatCurrent(1, 270)).toBe("1.9 kn toward W");
+  });
+  it("formats signed whole numbers", () => {
+    expect(formatSigned(7.6)).toBe("+8");
+    expect(formatSigned(-2.6)).toBe("−3");
+    expect(formatSigned(0.4)).toBe("0");
   });
 });

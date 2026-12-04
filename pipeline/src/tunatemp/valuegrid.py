@@ -58,6 +58,7 @@ SST_C_COARSE = Encoding(scale=0.01, offset=15.0, units="degC")  # smooth backgro
 AGE_H = Encoding(scale=0.01, offset=0.0, units="h")
 CHL = Encoding(scale=0.001, offset=0.0, units="mg m-3", transform="log10")
 FLAG = Encoding(scale=1.0, offset=0.0, units="1")
+SSH_M = Encoding(scale=0.001, offset=0.0, units="m")  # sea-level anomaly, 1 mm
 
 
 def encode(

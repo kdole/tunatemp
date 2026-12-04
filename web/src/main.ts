@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // import it explicitly as an asset URL; without this the map stays blank.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "./style.css";
-import { buildLut, colorize, fadeByAge, mute, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
+import { buildLut, colorize, fadeByAge, mute, rdbu, turbo, viridis, type Ramp, type Scale } from "./lib/colormap";
 import {
   cToF,
   formatAgo,
@@ -13,6 +13,7 @@ import {
   formatCurrent,
   formatLatLon,
   formatScenes,
+  formatSigned,
   formatTime,
   parseRunLabel,
   sourceName,
@@ -34,13 +35,14 @@ const STALE_MS = 12 * 3600_000;
 // Free vector base map, no key (ADR-015).
 const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
-type LayerKey = "sst" | "chl";
+type LayerKey = "sst" | "chl" | "ssh";
 type Window = 24 | 72;
 type Overlay = "fronts" | "iso" | "mur" | "fade";
-type Currents = "off" | "1h" | "25h";
+type Currents = "off" | "1h" | "25h" | "geo";
 const CURRENTS_LAYER: Record<Exclude<Currents, "off">, string> = {
   "1h": "currents_hfr_1h",
   "25h": "currents_hfr_25h",
+  geo: "ssh_currents", // geostrophic, from altimetry (ADR-021)
 };
 // HF radar arrows thinned by zoom (pipeline `currents.thin_level`): every 4th cell when zoomed
 // out, every 2nd in between, all of them close in. Keeps arrows ~20–45 px apart.
@@ -81,6 +83,20 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     fixedRange: __DISPLAY__.chl_range_mg_m3,
     defaultChoice: { mode: "fixed", range: __DISPLAY__.chl_range_mg_m3 },
     fit: (lo, hi) => [Number(lo.toPrecision(2)), Number(hi.toPrecision(2))],
+  },
+  ssh: {
+    grid: () => "ssh_anom",
+    units: "cm",
+    ramp: rdbu,
+    log: false,
+    toDisplay: (m) => m * 100,
+    fixedRange: __DISPLAY__.ssh_range_cm,
+    defaultChoice: { mode: "fit" },
+    // Symmetric about 0 so white always means "at the area's average".
+    fit: (lo, hi) => {
+      const m = Math.max(1, Math.ceil(Math.max(Math.abs(lo), Math.abs(hi))));
+      return [-m, m];
+    },
   },
 };
 
@@ -125,7 +141,7 @@ const state = {
 };
 
 function parseCurrents(v: string | null): Currents {
-  return v === "1h" || v === "25h" ? v : "off";
+  return v === "1h" || v === "25h" || v === "geo" ? v : "off";
 }
 
 function scaleChoice(key: LayerKey): ScaleChoice {
@@ -482,7 +498,7 @@ async function show(): Promise<void> {
   syncScales(run);
   updateStatus();
   updateLegend();
-  el.window.classList.toggle("hidden", state.layer === "chl");
+  el.window.classList.toggle("hidden", state.layer !== "sst" && state.layer !== "none");
   if (!run) return;
 
   const w = state.window;
@@ -563,7 +579,7 @@ function updateLegend(): void {
   el.reset.title = `Fixed colour range ${lo}–${hi} ${def.units}`;
   el.min.value = String(s.min);
   el.max.value = String(s.max);
-  el.min.step = el.max.step = s.log ? "any" : "0.5";
+  el.min.step = el.max.step = s.log ? "any" : state.layer === "ssh" ? "1" : "0.5";
   el.units.textContent = def.units + (s.log ? " (log)" : "");
 }
 
@@ -601,15 +617,31 @@ function updateStatus(): void {
     } else {
       lines.push(`Chlorophyll not available in this run${errorOf(run, "chl")}.`);
     }
+  } else if (state.layer === "ssh") {
+    const e = okLayer(run, "ssh_anom");
+    if (e) {
+      const m = typeof e.sla_regional_mean_m === "number" ? `${formatSigned(e.sla_regional_mean_m * 100)} cm` : "?";
+      lines.push(
+        `Sea height for ${e.data_date ?? "?"} (Copernicus altimetry), relative to the area's average ` +
+          `(the whole area is ${m} vs. its long-term mean).`,
+      );
+    } else {
+      lines.push(`Sea height not available in this run${errorOf(run, "ssh")}.`);
+    }
   }
   if (state.currents !== "off") {
     const c = okVector(run, CURRENTS_LAYER[state.currents]);
     if (c) {
       const when = c.data_time ? formatTime(new Date(c.data_time)) : "?";
-      const what = state.currents === "25h" ? `${c.window_h ?? 25} h mean to ${when}` : `hour of ${when}`;
-      lines.push(`HF radar currents: ${what}.`);
+      if (state.currents === "geo") {
+        lines.push(`Geostrophic currents from altimetry for ${c.data_date ?? "?"}.`);
+      } else {
+        const what = state.currents === "25h" ? `${c.window_h ?? 25} h mean to ${when}` : `hour of ${when}`;
+        lines.push(`HF radar currents: ${what}.`);
+      }
     } else {
-      lines.push(`Currents not available in this run${errorOf(run, "currents")}.`);
+      const group = state.currents === "geo" ? "ssh" : "currents";
+      lines.push(`Currents not available in this run${errorOf(run, group)}.`);
     }
   }
   el.status.textContent = lines.join(" · ");
@@ -725,13 +757,13 @@ map.on("click", async (ev) => {
   if (!run) return;
   const { lng, lat } = ev.lngLat;
   const w = state.window;
-  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", "chl_interp", "mur_bg"];
+  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", "chl_interp", "mur_bg", "ssh_anom"];
   const grids = await Promise.allSettled(names.map((n) => loadGrid(run, n) ?? Promise.reject(new Error("n/a"))));
   const at = (i: number) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
-  const [sst, age, src, chl, interp, mur] = names.map((_, i) => at(i));
+  const [sst, age, src, chl, interp, mur, ssh] = names.map((_, i) => at(i));
   const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
@@ -767,9 +799,11 @@ map.on("click", async (ev) => {
   if (near.length) line(`Break here: ${formatBreak(near[0].properties ?? {})}`);
   if (arrow) {
     const p = arrow.properties as { speed_m_s: number; dir_deg: number; hours?: number };
-    const how = state.currents === "25h" ? `${p.hours ?? "?"} h mean` : "latest hour";
-    line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} <span class="dim">(HF radar, ${how})</span>`);
+    const how =
+      state.currents === "geo" ? "altimetry, daily" : state.currents === "25h" ? `HF radar, ${p.hours ?? "?"} h mean` : "HF radar, latest hour";
+    line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} <span class="dim">(${how})</span>`);
   }
+  if (!Number.isNaN(ssh)) line(`Sea height ${formatSigned(ssh * 100)} cm <span class="dim">vs. area average</span>`);
   if (!Number.isNaN(chl)) {
     line(`Chl ${formatChl(chl)} mg/m³${interp === 1 ? ' <span class="dim">(gap-filled)</span>' : ""}`);
   }

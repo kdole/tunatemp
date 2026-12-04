@@ -80,3 +80,9 @@ export function formatCurrent(speedMs: number, dirDeg: number): string {
   const point = COMPASS[Math.round((((dirDeg % 360) + 360) % 360) / 22.5) % 16];
   return `${(speedMs * KNOTS_PER_M_S).toFixed(1)} kn toward ${point}`;
 }
+
+/** "+8", "−3", "0": whole numbers with an explicit sign (true minus). */
+export function formatSigned(v: number): string {
+  const r = Math.round(v);
+  return r > 0 ? `+${r}` : r < 0 ? `−${-r}` : "0";
+}

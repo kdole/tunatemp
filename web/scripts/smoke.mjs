@@ -63,6 +63,9 @@ const files = {
   mur_bg: grid("mur_bg", { scale: 0.01, offset: 15, transform: null, units: "degC" }, (x) => 12 + 6 * x),
   chl_gapfilled: grid("chl_gapfilled", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => 10 ** (-1 + 2 * x)),
   chl_interp: grid("chl_interp", { scale: 1, offset: 0, transform: null, units: "1" }, (x) => (x < 0.3 ? 1 : 0)),
+  // A 12 cm eddy high in the middle of the region.
+  ssh_anom: grid("ssh_anom", { scale: 0.001, offset: 0, transform: null, units: "m" }, (x, y) =>
+    0.12 * Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2) / 0.05) - 0.03),
 };
 // A front along the SST step at x = 0.5 (middle of the bbox).
 const midLon = (b.lon_min + b.lon_max) / 2;
@@ -125,6 +128,7 @@ const manifest = {
         currents_hfr_1h: { status: "missing", group: "currents", error: "fixture: no latest hour" },
         chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
         chl_interp: layerEntry("chl_interp", { filled_frac: 0.3 }),
+        ssh_anom: layerEntry("ssh_anom", { data_date: "2026-12-03", range: [-0.03, 0.09], sla_regional_mean_m: 0.22 }),
       },
     },
   ],
@@ -273,6 +277,19 @@ try {
   const status = await page.locator("#status").textContent();
   if (!/chlorophyll/i.test(status ?? "")) problems.push(`chl status missing: ${status}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl.png") });
+
+  // Sea height: symmetric fitted range, status names the day, the tap reads it in cm.
+  await page.locator('input[name="layer"][value="ssh"]').check();
+  await page.waitForTimeout(500);
+  const sshStatus = await page.locator("#status").textContent();
+  if (!/Sea height for/.test(sshStatus ?? "")) problems.push(`ssh status missing: ${sshStatus}`);
+  const sshScale = await scale();
+  if (!opts.live && (sshScale.min !== "-9" || sshScale.max !== "9")) problems.push(`ssh fit range ${JSON.stringify(sshScale)}, expected ±9`);
+  await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+  const sshRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+  if (!/Sea height [+−0-9]+ cm/.test(sshRead ?? "")) problems.push(`no sea height in readout: ${sshRead}`);
+  else console.log(`sea height: fit ${sshScale.min}…${sshScale.max} cm; tap readout: ${sshRead}`);
+  if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-ssh.png") });
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));

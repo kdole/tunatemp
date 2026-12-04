@@ -24,6 +24,7 @@ MUR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
 CHL_FLAG_INTERPOLATED = 2
+SSH_DATASET = "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D"  # ADR-021
 HFR_SERVER = "https://coastwatch.pfeg.noaa.gov/erddap"
 HFR_DATASET = "ucsdHfrW6"  # IOOS HFRNet US West Coast hourly totals, 6 km
 
@@ -346,6 +347,73 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     return out
 
 
+def altimetry(ctx: Context) -> list[Layer | Vector]:
+    """Newest CMEMS DUACS L4 daily sea level (0.125°) at or before the run.
+
+    `ssh_anom`: sea-level anomaly minus its mean over the region (m), so eddies and meanders
+    show as highs and lows around zero rather than a seasonal offset over everything.
+    `ssh_currents`: absolute geostrophic currents (`ugos`, `vgos`) as arrow points, like the
+    HF radar layers. Altimetry has no data within ~10–20 km of the coast."""
+    import copernicusmarine
+
+    from tunatemp import currents as cu
+
+    b = ctx.cfg.bbox
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ds = copernicusmarine.open_dataset(
+            dataset_id=SSH_DATASET,
+            variables=["sla", "ugos", "vgos"],
+            minimum_longitude=b.lon_min,
+            maximum_longitude=b.lon_max,
+            minimum_latitude=b.lat_min,
+            maximum_latitude=b.lat_max,
+            start_datetime=(ctx.at - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S"),
+            end_datetime=ctx.at.strftime("%Y-%m-%dT%H:%M:%S"),
+        )
+    ds = ds.sel(time=ds.time.values <= _naive(ctx.at))
+    if ds.sizes.get("time", 0) == 0:
+        raise RuntimeError("no CMEMS sea level in the 7 days before the run")
+    day = ds.isel(time=-1).load().sortby("latitude")
+    lon, lat = day.longitude.values, day.latitude.values
+    try:
+        sea = open_sea_mask(ctx.cfg, lon, lat)
+    except Exception as e:  # noqa: BLE001
+        log(f"ssh: open-sea mask unavailable ({e}); using all cells", "warning")
+        sea = np.ones((lat.size, lon.size), bool)
+    sla = day.sla.where(sea)
+    if not np.isfinite(sla.values).any():
+        raise RuntimeError("CMEMS sea level has no valid cell over the region")
+    mean = float(np.nanmean(sla.values))
+    anom_d = regrid(sla - mean, ctx.grid.lon, ctx.grid.lat, "linear")
+    if ctx.sea is not None:
+        anom_d = np.where(ctx.sea, anom_d, np.nan)
+
+    data_date = str(np.datetime_as_string(day.time.values, unit="D"))
+    meta = {"sources": ["cmems_duacs_l4_nrt"], "data_date": data_date}
+    u = np.where(sea, day.ugos.values, np.nan)
+    v = np.where(sea, day.vgos.values, np.nan)
+    # 0.125° is ~2× the HF radar grid: shift the thinning levels one step.
+    feats = cu.arrow_features(lon, lat, u, v, coarser=1)
+    vmeta = {**meta, "units": "m s-1", "kind": "geostrophic", "features": len(feats)}
+    log(
+        f"ssh: {data_date}, regional mean SLA {mean * 100:+.1f} cm, {len(feats)} geostrophic arrows"
+    )
+    return [
+        Layer(
+            "ssh_anom",
+            anom_d,
+            vg.SSH_M,
+            {**meta, "sla_regional_mean_m": round(mean, 4), **stats(anom_d, ctx.sea)},
+        ),
+        Vector(
+            "ssh_currents",
+            {"type": "FeatureCollection", "properties": vmeta, "features": feats},
+            vmeta,
+        ),
+    ]
+
+
 # Layers each group publishes, so a failed group can mark every one of them missing in the
 # manifest (the app looks layers up by name, not by group).
 def _sst_names(cfg: Config) -> list[str]:
@@ -365,6 +433,7 @@ def _sst_names(cfg: Config) -> list[str]:
 sst_composite.layer_names = _sst_names  # type: ignore[attr-defined]
 chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_interp"]  # type: ignore[attr-defined]
 mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
+altimetry.layer_names = lambda cfg: ["ssh_anom", "ssh_currents"]  # type: ignore[attr-defined]
 hf_radar_currents.layer_names = lambda cfg: ["currents_hfr_1h", "currents_hfr_25h"]  # type: ignore[attr-defined]
 
 # name → (function, is an SST layer group). A run publishes only if an SST group succeeded.
@@ -373,4 +442,5 @@ GROUPS = {
     "chl": (chl_gapfree, False),
     "mur": (mur_background, False),
     "currents": (hf_radar_currents, False),
+    "ssh": (altimetry, False),
 }

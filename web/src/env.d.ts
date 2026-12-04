@@ -9,6 +9,7 @@ declare const __REGION__: Region;
 interface Display {
   sst_range_f: [number, number]; // Reset's fixed range
   chl_range_mg_m3: [number, number];
+  ssh_range_cm: [number, number];
 }
 
 declare const __DISPLAY__: Display;

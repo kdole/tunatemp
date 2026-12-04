@@ -59,6 +59,9 @@ display:
   # 46.6 °F, 0.04 % of sea below 48, 0.06 % above 70 (warm Sep days). ADR-018.
   sst_range_f: [48, 70]
   chl_range_mg_m3: [0.05, 10.0] # log scale
+  # Sea height relative to the region's mean (cm), diverging around 0. Fit is symmetric too.
+  # 2026-12-04: 2nd–98th pct −12…+16 cm.
+  ssh_range_cm: [-15, 15]
 
 publish:
   retention_days: 30

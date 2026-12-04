@@ -92,3 +92,10 @@ def test_arrow_features_direction_and_props():
     assert by_pos[(-123.0, 37.0)] == {"speed_m_s": 0.4, "dir_deg": 0, "z": 2, "hours": 25}
     assert by_pos[(-122.9, 37.0)]["dir_deg"] == 90  # eastward
     assert by_pos[(-122.9, 37.1)]["dir_deg"] == 270  # westward
+
+
+def test_thin_level_coarser_grid_shifts_up():
+    lvl = thin_level((5, 5), coarser=1)
+    assert lvl[0, 0] == 2 and lvl[0, 2] == 2 and lvl[2, 2] == 2  # every 2nd cell
+    assert lvl[1, 1] == 1 and lvl[0, 1] == 1  # the rest
+    assert lvl.min() == 1

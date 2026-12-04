@@ -22,6 +22,7 @@
         <div class="layers" role="radiogroup" aria-label="Layer">
           <label><input type="radio" name="layer" value="sst" checked /> Water temp</label>
           <label><input type="radio" name="layer" value="chl" /> Chlorophyll</label>
+          <label title="Sea height from satellite altimetry, relative to the area's average: highs and lows show eddies and meanders, even under cloud"><input type="radio" name="layer" value="ssh" /> Sea height</label>
           <label><input type="radio" name="layer" value="none" /> Off</label>
         </div>
 
@@ -36,11 +37,12 @@
           <label title="Lines of equal temperature, every ½ °F (whole degrees labelled)"><input type="checkbox" id="ov-iso" /> Isotherms</label>
           <label title="Where no clear pixel was seen, show the MUR analysis (smoothed, muted)"><input type="checkbox" id="ov-mur" checked /> Fill gaps</label>
           <label title="Lighten pixels that were last seen many hours ago"><input type="checkbox" id="ov-fade" checked /> Fade old</label>
-          <label title="HF radar surface currents (shore radars; see through fog, cover up to ~150 km offshore). The 25 h mean removes most of the tide.">Currents
+          <label title="HF radar surface currents (shore radars; see through fog, cover up to ~150 km offshore; the 25 h mean removes most of the tide), or daily geostrophic currents from satellite altimetry (whole area, smoother, no wind-driven flow).">Currents
             <select id="currents">
               <option value="off">Off</option>
               <option value="25h">25 h mean</option>
               <option value="1h">Latest hour</option>
+              <option value="geo">Altimetry (daily)</option>
             </select>
           </label>
         </div>
