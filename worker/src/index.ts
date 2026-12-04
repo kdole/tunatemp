@@ -22,6 +22,7 @@ export async function dispatch(env: Env, fetchFn: typeof fetch = fetch): Promise
     // Throwing marks the cron invocation as failed in the Cloudflare dashboard.
     throw new Error(`workflow_dispatch failed: ${res.status} ${await res.text()}`);
   }
+  console.log(`dispatched ${env.WORKFLOW_FILE} on ${env.GITHUB_REPO}@${env.GITHUB_REF}: ${res.status}`);
 }
 
 export default {

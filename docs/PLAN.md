@@ -75,7 +75,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - [ ] Brightness/contrast mode for direct sun
 
 ### Phase 6 — Hardening
-- [ ] Cloudflare Worker cron → `workflow_dispatch` (exact timing, avoids the 60-day inactivity shutoff)
+- [x] Cloudflare Worker cron → `workflow_dispatch` (exact timing, avoids the 60-day inactivity shutoff) — done early, 2026-12-04: GitHub's cron never fired
 - [ ] Notifications when runs fail or data goes stale (manifest older than X hours)
 - [ ] R2 lifecycle rule (30-day retention), with manifest `runs[]` pruned to the same window; keep a small archive of daily composites if wanted
 - [ ] Cost/usage check in PROGRESS.md

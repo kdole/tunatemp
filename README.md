@@ -25,7 +25,7 @@ reads them. No backend.
 ```
 pipeline/   Python data pipeline (uv): tunatemp run → value grids + manifest.json on R2
 web/        Vite + TypeScript + MapLibre app, deployed to GitHub Pages
-worker/     Cloudflare Worker cron dispatch (Phase 6; not deployed yet)
+worker/     Cloudflare Worker cron: starts the pipeline hourly at :10 (deployed)
 docs/       plan, architecture, decisions, data sources, progress
 ```
 

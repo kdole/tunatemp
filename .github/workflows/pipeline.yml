@@ -1,10 +1,8 @@
 name: pipeline
 
-# Hourly at :10 (ADR-014). GitHub may start scheduled runs late or skip some under load;
-# Phase 6 moves the trigger to a Cloudflare Worker cron (ADR-006).
+# Started hourly at :10 (ADR-014) by the Cloudflare Worker `tunatemp-dispatch` (worker/, ADR-006)
+# via workflow_dispatch. GitHub's own `schedule:` trigger never fired for this repo (2026-12-03).
 on:
-  schedule:
-    - cron: "10 * * * *"
   workflow_dispatch:
     inputs:
       at:

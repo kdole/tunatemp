@@ -3,7 +3,7 @@
 ## Overview
 
 ```
- Cloudflare Worker (cron, every 3h)        ┌──────────── data sources ────────────┐
+ Cloudflare Worker (cron, hourly :10)      ┌──────────── data sources ────────────┐
         │ POST workflow_dispatch           │ CoastWatch ERDDAP (GOES SST, MUR, HFR)│
         ▼                                  │ PO.DAAC (VIIRS L3U, N20/N21)          │
  GitHub Actions: pipeline.yml  ───fetch───▶│ NASA OB.DAAC / earthaccess (PACE)     │
@@ -45,7 +45,7 @@ tunatemp/
 │   └── scripts/smoke.mjs      headless-Chrome check with synthetic data (CI) or --live
 ├── worker/                    wrangler.toml + cron dispatch Worker
 └── .github/workflows/
-    ├── pipeline.yml           schedule + workflow_dispatch
+    ├── pipeline.yml           workflow_dispatch (from the Worker)
     ├── pages.yml              build web/ → GitHub Pages
     └── ci.yml                 ruff, pytest, tsc on PRs
 ```
@@ -122,8 +122,8 @@ Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead 
 - No backend. No cookies. No analytics initially.
 
 ## Scheduling
-- Phase 1: GitHub cron `10 * * * *` (hourly, ADR-014) + `workflow_dispatch` with optional `at` / `layers` inputs.
-- Phase 6: Cloudflare Worker cron dispatches `workflow_dispatch` via the GitHub REST API (fine-grained PAT, `actions:write` on this repo only). Remove the GitHub `schedule:` trigger then.
+- Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`, hourly, ADR-014) calls `workflow_dispatch` via the GitHub REST API (fine-grained PAT `tunatemp-dispatch`, Actions read & write on this repo only). Deployed 2026-12-04; GitHub's `schedule:` trigger never fired and was removed.
+- Manual runs: `workflow_dispatch` with optional `at` / `layers` inputs.
 - Concurrency group on the workflow so runs never overlap.
 
 ## Secrets (GitHub Actions → repo secrets)

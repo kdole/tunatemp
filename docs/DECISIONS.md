@@ -37,7 +37,7 @@ Append new entries; don't rewrite old ones — supersede them.
 **Consequences:** No backend; an immutable run folder can be cached forever. Raster tiles are pre-colored, so reading values needs ADR-007.
 
 ## ADR-006 — Trigger runs from a Cloudflare Worker cron (Phase 6)
-**2026-12-01 · Proposed**
+**2026-12-01 · Accepted 2026-12-04** (brought forward: GitHub's `schedule:` never fired in the 14 h after `pipeline.yml` was added, so the Worker is now the only scheduler; hourly at :10, ADR-014)
 **Context:** GitHub `schedule:` can be late, can skip runs, and auto-disables after 60 days without repo activity (off-season).
 **Decision:** A Worker with a cron trigger calls `POST /repos/{owner}/tunatemp/actions/workflows/pipeline.yml/dispatches` with a fine-grained PAT.
 **Consequences:** Runs start on time; the inactivity shutoff only applies to scheduled workflows, so it no longer affects us. The PAT must be renewed when it expires — record the expiry date in PROGRESS.md.

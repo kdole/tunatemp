@@ -12,12 +12,13 @@ Served at https://tunatemp.com. Single developer (Krishna), personal use first.
 - `pipeline/` — Python data pipeline (fetch → regrid → composite → fronts → value grids/GeoJSON → upload to R2)
 - `web/` — static frontend (Vite + TypeScript + MapLibre GL; scalar layers colored client-side, ADR-010), deployed to GitHub Pages
 - `worker/` — Cloudflare Worker: cron that dispatches the pipeline workflow
-- `.github/workflows/` — `pipeline.yml` (scheduled processing), `pages.yml` (frontend deploy)
+- `.github/workflows/` — `pipeline.yml` (processing; started hourly by the Worker), `pages.yml` (frontend deploy)
 - `docs/` — PLAN, ARCHITECTURE, DECISIONS, data-sources, PROGRESS
 
 ## Commands
 - Pipeline (`cd pipeline`): `uv run pytest` · `uv run ruff check . && uv run ruff format --check .` · `uv run --env-file .env tunatemp run [--at 2025-08-17T20] [--layers sst chl] [--out out/x]` (no `--out` = publish to R2).
 - Web (`cd web`): `npm test` (vitest) · `npm run typecheck` · `npm run build && npm run smoke` (hermetic headless check; `-- --live --screenshot f.png` for real data).
+- Worker (`cd worker`): `npm run typecheck` · `npm run deploy` (wrangler, logged in via OAuth) · `npx wrangler tail` for live logs. Token rotation: `pbpaste | npx wrangler secret put GITHUB_DISPATCH_TOKEN`.
 - GitHub: `gh` is authenticated with a fine-grained PAT. `gh workflow run pipeline.yml -R kdole/tunatemp [-f at=… -f layers=…]`.
 
 ## Gotchas

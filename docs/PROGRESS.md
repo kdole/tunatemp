@@ -1,8 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-03 (Phase 3 deployed)_
+_Last updated: 2026-12-04 (Phase 3 deployed; Worker cron scheduling runs)_
 
 ## Done
+- Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
 - Data landscape surveyed; architecture chosen (Actions → R2 → GitHub Pages). See DECISIONS ADR-001…009.
 - Domain registered: tunatemp.com.
 - Planning docs seeded.
@@ -31,7 +32,7 @@ _Last updated: 2026-12-03 (Phase 3 deployed)_
   - Timing: full `sst mur` run 35–110 s locally (72 h GOES from ERDDAP is most of it); VIIRS ~100 MB/run.
 
 ## Next
-1. **Scheduled runs have never fired.** `pipeline.yml` (cron `10 * * * *`) was added 2026-12-03 14:26 UTC; by 21:05 UTC only the two manual runs exist, so the site only updates when triggered by hand. Check again tomorrow (GitHub sometimes takes hours to register a new schedule). If still none: move the Phase 6 Worker cron → `workflow_dispatch` forward (needs a PAT with Actions write stored as a Worker secret).
+1. Check over the next day that the Worker starts a run every hour at :10 (Cloudflare dashboard → Workers → tunatemp-dispatch → Logs, and `gh run list -R kdole/tunatemp -w pipeline.yml`).
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
 5. Phase 4 — HF radar currents, altimetry, chlorophyll observed vs. filled.
@@ -51,6 +52,7 @@ _Last updated: 2026-12-03 (Phase 3 deployed)_
 
 ## Setup checklist
 - [x] GitHub repo `tunatemp` created
+- [x] Cloudflare Worker `tunatemp-dispatch` deployed with `GITHUB_DISPATCH_TOKEN` (2026-12-04)
 - [ ] `main` protected (optional for a single developer; at least block force-push)
 - [x] Settings → Pages → Source: GitHub Actions
 - [ ] Domain verified in GitHub (account Settings → Pages → Verified domains) — optional, guards against domain takeover
@@ -67,4 +69,6 @@ _Last updated: 2026-12-03 (Phase 3 deployed)_
 | NASA Earthdata login (username/password) | none |
 | Copernicus Marine login | none |
 | Cloudflare R2 API token `tunatemp-pipeline` (Object Read & Write, `tunatemp-data` only) | check in dashboard (created 2026-12-03) |
+| GitHub fine-grained PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; kdole/tunatemp: Actions RW only). If it expires, hourly runs stop | ~2027-12-04 (1 year from 2026-12-04; confirm in GitHub settings) |
+| Wrangler OAuth login (local only, for `npm run deploy` in `worker/`) | refreshes itself; `npx wrangler login` again if it lapses |
 | GitHub fine-grained PAT `tunatemp-cli` (local `gh` only; kdole/tunatemp: Actions RW, Secrets RW, Contents R, PRs RW) | ~2027-12-03 (1 year from 2026-12-03) |
