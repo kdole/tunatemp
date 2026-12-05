@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 import threading
@@ -33,7 +34,26 @@ def main(argv: list[str] | None = None) -> int:
     health = sub.add_parser("health", help="summarize recent runs from the published manifest")
     health.add_argument("--days", type=float, default=7, help="look back this many days (7)")
     health.add_argument("--manifest", help="manifest URL or file (default: data.tunatemp.com)")
+    serve = sub.add_parser("serve", help="serve a `run --out` folder to the local web app")
+    serve.add_argument("dir", help="folder written by `tunatemp run --out`")
+    serve.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (8765)")
     args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        from tunatemp.serve import make_server
+
+        try:
+            server = make_server(args.dir, args.port)
+        except (FileNotFoundError, OSError) as e:
+            print(f"tunatemp serve: {e}", file=sys.stderr)
+            return 2
+        print(
+            f"serving {args.dir} — open http://localhost:5173/?data=http://127.0.0.1:{args.port}/"
+        )
+        print("(start the app with `cd web && npm run dev`; Ctrl-C to stop)", flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+        return 0
 
     if args.command == "health":
         from tunatemp.health import MANIFEST_URL, format_health, load_manifest, summarize
