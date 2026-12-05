@@ -101,8 +101,14 @@ def servers(run: dict[str, Any]) -> dict[str, str]:
         if via:
             out[g] = via
         elif isinstance(e.get("server"), str):
-            out[g] = (urlparse(e["server"]).hostname or e["server"]).split(".")[0]
+            out[g] = server_name(e["server"])
     return out
+
+
+def server_name(url: str) -> str:
+    """Short label for a server URL: the host's first label, except NDBC's `dods` host."""
+    host = urlparse(url).hostname or url
+    return "ndbc" if host.endswith("ndbc.noaa.gov") else host.split(".")[0]
 
 
 @dataclass

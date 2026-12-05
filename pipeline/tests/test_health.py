@@ -87,3 +87,10 @@ def test_summarize_streaks_gaps_and_problems():
     text = format_health(h)
     assert "Hours with no published run (1): 12-05 03Z" in text
     assert "max 90 s" in text
+
+
+def test_server_name():
+    from tunatemp.health import server_name
+
+    assert server_name("https://coastwatch.pfeg.noaa.gov/erddap") == "coastwatch"
+    assert server_name("https://dods.ndbc.noaa.gov/thredds") == "ndbc"

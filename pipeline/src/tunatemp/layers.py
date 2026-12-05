@@ -19,7 +19,7 @@ from tunatemp import valuegrid as vg
 from tunatemp.config import Config
 from tunatemp.grid import DisplayGrid, analysis_grid, open_sea_mask, regrid
 from tunatemp.publish import Store
-from tunatemp.util import describe_error, log, with_retries
+from tunatemp.util import NoRetry, describe_error, log, with_retries
 
 MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
@@ -404,26 +404,48 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
     ]
 
 
+def _hfr_hours(ctx: Context, hours: int) -> tuple[xr.Dataset, str, datetime, datetime]:
+    """HF radar u/v for the `hours` before the run: NDBC's THREDDS first (upstream of ERDDAP,
+    1–4 h fresher, no ERDDAP blacklist or reloads), then the PFEG ERDDAPs. Same data on the same
+    6 km grid (2026-12-05: 25 shared hours identical). Raises NoRetry only if every source did."""
+    from tunatemp.sources import erddap, ndbc
+
+    try:
+        start = ctx.at - timedelta(hours=hours)
+        ds, newest = ndbc.fetch(ctx.cfg.bbox, start, ctx.at)
+        log(f"currents: NDBC newest hour {newest:%Y-%m-%dT%H}Z")
+        return ds, ndbc.SERVER, start, ctx.at
+    except Exception as e:  # noqa: BLE001 — fall back to ERDDAP, report both if that fails too
+        ndbc_err = e
+        log(f"currents: NDBC failed ({describe_error(e, 300)}); trying ERDDAP")
+
+    def get(info: erddap.DatasetInfo) -> tuple[xr.Dataset, str, datetime, datetime]:
+        end = min(ctx.at, info.time_coverage_end or ctx.at)
+        # A few hours more than the mean so a late-arriving newest hour still gets a full window.
+        start = end - timedelta(hours=hours)
+        ds = erddap.fetch_subset(
+            info, ["water_u", "water_v"], ctx.cfg.bbox, time=(iso(start), iso(end))
+        )
+        return ds, info.server, start, end
+
+    try:
+        return erddap.from_servers(erddap.PFEG, HFR_DATASET, get)
+    except Exception as e:
+        msg = f"dods.ndbc.noaa.gov: {describe_error(ndbc_err, 400)} | {describe_error(e, 600)}"
+        if isinstance(e, NoRetry) and isinstance(ndbc_err, NoRetry):
+            raise NoRetry(msg) from e
+        raise RuntimeError(msg) from e
+
+
 def hf_radar_currents(ctx: Context) -> list[Vector]:
     """HF radar surface currents (HFRNet 6 km hourly totals) as arrow points, after QC
     (`currents.qc`): `currents_hfr_1h`, the newest hour at or before the run, and
     `currents_hfr_25h`, the 25 h mean ending at that hour (tides mostly removed). Only cells
     with radar coverage; nothing is extrapolated."""
     from tunatemp import currents as cu
-    from tunatemp.sources import erddap
 
     p = cu.CurrentParams.from_config(ctx.cfg.raw)
-
-    def get(info: erddap.DatasetInfo) -> tuple[xr.Dataset, str, datetime, datetime]:
-        end = min(ctx.at, info.time_coverage_end or ctx.at)
-        # A few hours more than the mean so a late-arriving newest hour still gets a full window.
-        start = end - timedelta(hours=p.mean_hours + 6)
-        ds = erddap.fetch_subset(
-            info, ["water_u", "water_v"], ctx.cfg.bbox, time=(iso(start), iso(end))
-        )
-        return ds, info.server, start, end
-
-    ds, server, start, end = erddap.from_servers(erddap.PFEG, HFR_DATASET, get)
+    ds, server, start, end = _hfr_hours(ctx, p.mean_hours + 6)
     # ERDDAP snaps range ends to the nearest timestep: keep only hours in the window.
     t = ds.time.values
     ds = ds.sel(time=(t > _naive(start)) & (t <= _naive(end)))
@@ -434,10 +456,15 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
         u, v = np.where(sea, u, np.nan), np.where(sea, v, np.nan)
     except Exception as e:  # noqa: BLE001 — the mask only trims bay/land cells
         log(f"currents: open-sea mask unavailable ({e}); keeping all cells", "warning")
-    has = np.isfinite(u).reshape(u.shape[0], -1).any(axis=1)
-    if not has.any():
+    counts = np.isfinite(u).reshape(u.shape[0], -1).sum(axis=1)
+    k = cu.newest_full_hour(counts, p.newest_min_frac)
+    if k < 0:
         raise RuntimeError(f"no HF radar vectors in the {p.mean_hours + 6} h before {iso(end)}")
-    k = int(np.nonzero(has)[0][-1])
+    if k < len(counts) - 1:
+        log(
+            f"currents: newest hours still filling in (vectors {counts[k + 1 :].tolist()}); "
+            f"latest hour is {iso(ds.time.values[k])} ({int(counts[k])} vectors)"
+        )
     newest = ds.time.values[k]
     in_mean = (ds.time.values > newest - np.timedelta64(p.mean_hours, "h")) & (
         ds.time.values <= newest
@@ -445,7 +472,7 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     mu, mv, n = cu.tidal_mean(u[in_mean], v[in_mean], p.mean_min_hours)
 
     base = {
-        "sources": [HFR_DATASET.lower()],
+        "sources": [HFR_DATASET.lower()],  # same product whether from NDBC or ERDDAP
         "data_time": iso(newest),
         "server": server,
         "units": "m s-1",
@@ -453,6 +480,7 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
             "max_speed_m_s": p.max_speed,
             "neighbor_max_diff_m_s": p.neighbor_max_diff,
             "min_neighbors": p.min_neighbors,
+            "newest_min_frac": p.newest_min_frac,
         },
     }
     out = []

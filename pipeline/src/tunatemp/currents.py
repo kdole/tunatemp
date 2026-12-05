@@ -20,6 +20,7 @@ class CurrentParams:
     min_neighbors: int = 2  # cells with fewer valid neighbours (of 8) are dropped as isolated
     mean_hours: int = 25
     mean_min_hours: int = 18  # a 25 h mean needs at least this many hours at the cell
+    newest_min_frac: float = 0.6  # newest hour must hold this share of the median vector count
 
     @classmethod
     def from_config(cls, raw: dict[str, Any]) -> CurrentParams:
@@ -30,7 +31,22 @@ class CurrentParams:
             min_neighbors=int(c.get("min_neighbors", cls.min_neighbors)),
             mean_hours=int(c.get("mean_hours", cls.mean_hours)),
             mean_min_hours=int(c.get("mean_min_hours", cls.mean_min_hours)),
+            newest_min_frac=float(c.get("newest_min_frac", cls.newest_min_frac)),
         )
+
+
+def newest_full_hour(counts: np.ndarray, min_frac: float) -> int:
+    """Index of the newest hour whose vector count is at least `min_frac` × the median count of
+    the hours that have any vectors; -1 if no hour has vectors. NDBC publishes an hour while radar
+    sites are still reporting (2026-12-05 04Z: 02Z had 750 vectors, the hours before ~2,500), so
+    the newest hour can be a sparse first look."""
+    counts = np.asarray(counts)
+    has = np.nonzero(counts > 0)[0]
+    if has.size == 0:
+        return -1
+    floor = min_frac * float(np.median(counts[has]))
+    full = has[counts[has] >= floor]
+    return int(full[-1]) if full.size else int(has[-1])
 
 
 def _neighbours(a: np.ndarray) -> np.ndarray:
