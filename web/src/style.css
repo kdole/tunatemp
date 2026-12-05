@@ -176,8 +176,6 @@ button.icon {
   width: 29px;
   height: 29px;
   padding: 0;
-  display: grid;
-  place-items: center;
   font-size: 0; /* hides the "×" glyph; the icon is drawn below */
   background: #fff;
   border: 0;
@@ -192,8 +190,13 @@ button.icon {
 
 .maplibregl-popup .maplibregl-popup-close-button::before {
   content: "";
-  width: 20px;
-  height: 20px;
+  /* Centred absolutely: as a grid/flex item it shared the box with the hidden "×" text node,
+     which pushed it off-centre. */
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 19px; /* odd, like the 29 px box, so it centres on whole pixels */
+  height: 19px;
   background: currentColor;
   --x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7l10 10M17 7L7 17' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E");
   -webkit-mask: var(--x) center / contain no-repeat;

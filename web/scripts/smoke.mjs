@@ -3,6 +3,7 @@
 // Run after `npm run build`:
 //   npm run smoke                                 hermetic (CI)
 //   npm run smoke -- --live --screenshot out.png  real base map + data.tunatemp.com, save a picture
+//   add --scale 3 for phone-resolution screenshots (also saves out-close.png, the popup close button)
 //
 // Hermetic mode replaces the third-party base map with a tiny local style, serves a synthetic
 // manifest + value grids for data.tunatemp.com, and blocks every other external request, so CI
@@ -19,6 +20,7 @@ const { values: opts } = parseArgs({
     screenshot: { type: "string" },
     width: { type: "string", default: "800" },
     height: { type: "string", default: "600" },
+    scale: { type: "string", default: "1" }, // device pixel ratio for screenshots (e.g. 3 for a phone)
   },
 });
 const TIMEOUT_MS = opts.live ? 60_000 : 30_000;
@@ -163,6 +165,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({
     viewport: { width: Number(opts.width), height: Number(opts.height) },
+    deviceScaleFactor: Number(opts.scale),
   });
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => {
@@ -228,7 +231,11 @@ try {
     problems.push(`readout has no °F reading: ${readout}`);
   else if (!opts.live && !/by NOAA-20/.test(readout)) problems.push(`readout doesn't name the sensor: ${readout}`);
   else console.log(`tap readout: ${readout}`);
-  if (opts.screenshot) await page.screenshot({ path: opts.screenshot });
+  if (opts.screenshot) {
+    await page.screenshot({ path: opts.screenshot });
+    const close = page.locator(".maplibregl-popup-close-button");
+    if (await close.count()) await close.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-close.png") });
+  }
 
   // Colour range (ADR-018): Fit is the SST default; Reset switches to the fixed range; Fit back.
   const scale = () =>
