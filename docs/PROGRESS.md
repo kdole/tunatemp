@@ -21,7 +21,7 @@ _Last updated: 2026-12-05 (offshore landmarks + depth contours, ADR-028)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
-- **Offshore landmarks + depth contours (2026-12-05, ADR-028). Pushed to main 2026-12-05; check the Pages deploy.**
+- **Offshore landmarks + depth contours (2026-12-05, ADR-028). Deployed 2026-12-05 (bf9b31c): CI + Pages ok, both files served at tunatemp.com, live smoke passes.**
   - `pipeline/notebooks/build_landmarks.py` → `web/public/landmarks.geojson` (26 named features from `pipeline/static/landmarks.yaml` + 11 NDBC buoys) and `web/public/depth.geojson` (50/100/200/500/1000/1500/2000 fm from ETOPO 2022 15″, 89 KB). Numerics in `tunatemp.landmarks` (+9 tests, pipeline 129). Config `landmarks:` in config.yaml.
   - Web: "Depths" and "Landmarks" toggles (default on); dashed fathom lines above the colours, under isotherms/fronts; ▲ banks/seamounts (snapped to their shallowest point, "top ~34 fm"), italic canyon names, yellow buoy dots with IDs from zoom 8; tap adds the landmark line, buoys link to the NDBC station page. `formatFathoms`, `formatLandmark` (+2 tests, web 31); smoke checks both files load.
   - Checked with live data at 1400×900 and 420×800 (screenshots): readable over SST, labels declutter at the region view, buoy and bank taps read right, toggles hide.
