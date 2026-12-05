@@ -164,6 +164,50 @@ button.icon {
   line-height: 1.45;
 }
 
+/* Popup close: the same 29 px white rounded control as the panel's collapse button and MapLibre's
+   map controls, with a stroked X like the collapse chevron, instead of MapLibre's small "×". */
+.maplibregl-popup .maplibregl-popup-content {
+  padding: 8px 10px 10px 12px;
+}
+
+.maplibregl-popup .maplibregl-popup-close-button {
+  top: 6px;
+  right: 6px;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0; /* hides the "×" glyph; the icon is drawn below */
+  background: #fff;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  color: #333;
+}
+
+.maplibregl-popup .maplibregl-popup-close-button:hover {
+  background: #f2f2f2;
+}
+
+.maplibregl-popup .maplibregl-popup-close-button::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  --x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7l10 10M17 7L7 17' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask: var(--x) center / contain no-repeat;
+  mask: var(--x) center / contain no-repeat;
+}
+
+/* Keep the first line of a popup clear of the close button. */
+.readout > :first-child {
+  min-height: 29px;
+  padding-right: 36px;
+  display: flex;
+  align-items: center;
+}
+
 .readout .pos {
   color: #55707f;
   font-variant-numeric: tabular-nums;

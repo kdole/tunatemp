@@ -213,12 +213,22 @@ map.on("error", (e) => {
 
 const mapReady = new Promise<void>((resolve) => map.on("load", () => resolve()));
 
+/** Popup content for a plain label, laid out like the tap readout (clear of the close button). */
+function popupText(text: string): HTMLElement {
+  const div = document.createElement("div");
+  div.className = "readout";
+  const line = document.createElement("div");
+  line.textContent = text;
+  div.append(line);
+  return div;
+}
+
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 map.on("load", () => {
   new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 })
     .setLngLat([home_port.lon, home_port.lat])
-    .setPopup(new maplibregl.Popup().setText(home_port.name))
+    .setPopup(new maplibregl.Popup().setDOMContent(popupText(home_port.name)))
     .addTo(map);
   addVectorLayers();
   if (root.dataset.mapState !== "error") root.dataset.mapState = "loaded";
