@@ -13,6 +13,7 @@ import {
   formatCarried,
   formatChlObs,
   formatCurrent,
+  formatLandmark,
   formatLatLon,
   formatSstStatus,
   formatSigned,
@@ -39,7 +40,7 @@ const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
 type LayerKey = "sst" | "chl" | "ssh";
 type Window = 24 | 72;
-type Overlay = "fronts" | "iso" | "mur" | "fade";
+type Overlay = "fronts" | "iso" | "mur" | "fade" | "depth" | "marks";
 type Currents = "off" | "1h" | "25h" | "geo";
 const CURRENTS_LAYER: Record<Exclude<Currents, "off">, string> = {
   "1h": "currents_hfr_1h",
@@ -125,6 +126,8 @@ const el = {
     iso: $<HTMLInputElement>("ov-iso"),
     mur: $<HTMLInputElement>("ov-mur"),
     fade: $<HTMLInputElement>("ov-fade"),
+    depth: $<HTMLInputElement>("ov-depth"),
+    marks: $<HTMLInputElement>("ov-marks"),
   } as Record<Overlay, HTMLInputElement>,
 };
 
@@ -133,7 +136,7 @@ const state = {
   runIndex: 0,
   layer: "sst" as LayerKey | "none",
   window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
-  overlays: { fronts: true, iso: false, mur: true, fade: true } as Record<Overlay, boolean>,
+  overlays: { fronts: true, iso: false, mur: true, fade: true, depth: true, marks: true } as Record<Overlay, boolean>,
   currents: parseCurrents(localStorage.getItem("currents")),
   scales: {} as Record<LayerKey, Scale>,
   current: null as ValueGrid | null, // grid shown on the map
@@ -232,6 +235,7 @@ map.on("load", () => {
     .addTo(map);
   addLandLayers();
   addVectorLayers();
+  addStaticLayers();
   if (root.dataset.mapState !== "error") root.dataset.mapState = "loaded";
 });
 
@@ -385,6 +389,164 @@ function addVectorLayers(): void {
   }
 }
 
+// --- Landmarks and depth contours (static, ADR-028) -------------------------------------------------
+
+const DEPTH_LAYERS = ["depth-minor", "depth-major", "depth-labels"];
+const MARK_LAYERS = ["buoys", "buoy-labels", "landmarks"];
+const MARK_TAP_LAYERS = ["buoys", "landmarks"];
+const SEAFLOOR_INK = "#1b3a5c";
+
+/**
+ * Depth contours (fathoms) just above the colour layers, under isotherms and fronts; landmarks and
+ * buoys on top of everything. Both files are built once by pipeline/notebooks/build_landmarks.py.
+ * Labels declutter by `rank` (1 first), so zoomed out only the main banks, seamounts and canyons
+ * show.
+ */
+function addStaticLayers(): void {
+  const below = map.getLayer("iso-minor") ? "iso-minor" : firstSymbolLayer();
+  const glyphs = !!map.getStyle().glyphs;
+  map.addSource("depth", { type: "geojson", data: EMPTY, attribution: "Depths: NOAA ETOPO 2022" });
+  map.addSource("landmarks", { type: "geojson", data: EMPTY, attribution: "Names: GEBCO gazetteer; buoys: NOAA NDBC" });
+  const line = (id: string, major: boolean): maplibregl.LineLayerSpecification => ({
+    id,
+    type: "line",
+    source: "depth",
+    minzoom: major ? 0 : 8,
+    filter: major ? ["get", "major"] : ["!", ["get", "major"]],
+    layout: { "line-join": "round" },
+    paint: {
+      "line-color": SEAFLOOR_INK,
+      "line-opacity": major ? 0.55 : 0.4,
+      "line-width": major ? 0.9 : 0.6,
+      "line-dasharray": [4, 2],
+    },
+  });
+  map.addLayer(line("depth-minor", false), below);
+  map.addLayer(line("depth-major", true), below);
+  const isBuoy: maplibregl.ExpressionSpecification = ["==", ["get", "kind"], "buoy"];
+  map.addLayer({
+    id: "buoys",
+    type: "circle",
+    source: "landmarks",
+    filter: isBuoy,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 3.5, 10, 5.5],
+      "circle-color": "#ffd23f",
+      "circle-stroke-color": "#1d2b33",
+      "circle-stroke-width": 1.2,
+    },
+  });
+  for (const [name, img] of Object.entries(markImages())) map.addImage(name, img, { pixelRatio: 2 });
+  const peak: maplibregl.ExpressionSpecification = ["in", ["get", "kind"], ["literal", ["bank", "seamount", "shoal", "knoll"]]];
+  map.addLayer({
+    id: "landmarks",
+    type: "symbol",
+    source: "landmarks",
+    filter: ["!", isBuoy],
+    layout: {
+      "icon-image": ["case", peak, "lm-peak", ["==", ["get", "kind"], "spot"], "lm-spot", "lm-none"],
+      "icon-allow-overlap": true,
+      "symbol-sort-key": ["get", "rank"],
+      ...(glyphs
+        ? {
+            "text-field": ["get", "name"],
+            "text-font": ["Noto Sans Italic"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 10, 12.5],
+            "text-anchor": ["case", ["any", peak, ["==", ["get", "kind"], "spot"]], "left", "center"],
+            "text-offset": ["case", ["any", peak, ["==", ["get", "kind"], "spot"]], ["literal", [0.7, 0]], ["literal", [0, 0]]],
+            "text-max-width": 8,
+          }
+        : {}),
+    },
+    paint: { "text-color": SEAFLOOR_INK, "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
+  });
+  if (!glyphs) return; // the smoke test's stub style has no fonts
+  map.addLayer(
+    {
+      id: "depth-labels",
+      type: "symbol",
+      source: "depth",
+      minzoom: 8,
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 350,
+        "text-field": ["concat", ["to-string", ["get", "depth_fm"]], " fm"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+      },
+      paint: { "text-color": SEAFLOOR_INK, "text-halo-color": "#ffffff", "text-halo-width": 1.3 },
+    },
+    "buoys",
+  );
+  map.addLayer(
+    {
+      id: "buoy-labels",
+      type: "symbol",
+      source: "landmarks",
+      minzoom: 8,
+      filter: isBuoy,
+      layout: {
+        "text-field": ["get", "id"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10.5,
+        "text-anchor": "left",
+        "text-offset": [0.7, 0],
+      },
+      paint: { "text-color": "#1d2b33", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
+    },
+    "landmarks",
+  );
+}
+
+/** Icons for landmarks, at 2×: a peak triangle (banks, seamounts), a diamond (own spots), and an
+ * empty image for text-only labels (canyons, ridges). */
+function markImages(): Record<string, ImageData> {
+  const draw = (path: (ctx: CanvasRenderingContext2D) => void, fill: string): ImageData => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 22;
+    const ctx = c.getContext("2d")!;
+    ctx.beginPath();
+    path(ctx);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    return ctx.getImageData(0, 0, 22, 22);
+  };
+  const empty = document.createElement("canvas").getContext("2d")!.createImageData(2, 2);
+  return {
+    "lm-peak": draw((x) => (x.moveTo(11, 3), x.lineTo(19.5, 18), x.lineTo(2.5, 18)), SEAFLOOR_INK),
+    "lm-spot": draw((x) => (x.moveTo(11, 2), x.lineTo(20, 11), x.lineTo(11, 20), x.lineTo(2, 11)), "#e8590c"),
+    "lm-none": empty,
+  };
+}
+
+async function loadStatic(): Promise<void> {
+  const url = (f: string) => `${import.meta.env.BASE_URL}${f}`;
+  const [depth, marks] = await Promise.all([
+    optional(fetchGeoJSON(url("depth.geojson")), "depth contours"),
+    optional(fetchGeoJSON(url("landmarks.geojson")), "landmarks"),
+  ]);
+  await mapReady;
+  (map.getSource("depth") as maplibregl.GeoJSONSource | undefined)?.setData(depth ?? EMPTY);
+  (map.getSource("landmarks") as maplibregl.GeoJSONSource | undefined)?.setData(marks ?? EMPTY);
+  root.dataset.depth = String(depth?.features.length ?? 0); // for the smoke test
+  root.dataset.landmarks = String(marks?.features.length ?? 0);
+}
+
+function showStatic(): void {
+  if (!map.getLayer("landmarks")) return;
+  for (const [ids, on] of [
+    [DEPTH_LAYERS, state.overlays.depth],
+    [MARK_LAYERS, state.overlays.marks],
+  ] as const) {
+    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  }
+}
+
 /** A white arrow with a dark outline pointing north (up), drawn at 2× for sharp edges. */
 function arrowImage(): ImageData {
   const w = 24;
@@ -502,9 +664,10 @@ function hide(id: string): void {
   if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
 }
 
-/** Lowest of our vector layers, so rasters always sit under the lines. */
+/** Lowest of our vector layers (depth contours, else isotherms), so rasters always sit under the
+ * lines. */
 function vectorFloor(): string | undefined {
-  return map.getLayer("iso-minor") ? "iso-minor" : firstSymbolLayer();
+  return ["depth-minor", "iso-minor"].find((id) => map.getLayer(id)) ?? firstSymbolLayer();
 }
 
 function draw(): void {
@@ -714,9 +877,11 @@ function updateStatus(): void {
     iso: !!okVector(run, `isotherms_${w}h`),
     mur: chl ? !!chlAgeLayer(run) : !!okLayer(run, "mur_bg"),
     fade: !!okLayer(run, `sst_${w}h_age`),
+    depth: true,
+    marks: true,
   };
   // Grey out what has no effect here: Fade old is SST-only; Fill gaps works on SST and chl.
-  const applies: Record<Overlay, boolean> = { fronts: true, iso: true, mur: sst || chl, fade: sst };
+  const applies: Record<Overlay, boolean> = { fronts: true, iso: true, mur: sst || chl, fade: sst, depth: true, marks: true };
   for (const k of Object.keys(has) as Overlay[]) {
     const off = !applies[k] || ((sst || (chl && k === "mur")) && !has[k]);
     el.overlays[k].parentElement!.classList.toggle("unavailable", off);
@@ -790,7 +955,8 @@ for (const k of Object.keys(el.overlays) as Overlay[]) {
   el.overlays[k].addEventListener("change", () => {
     state.overlays[k] = el.overlays[k].checked;
     localStorage.setItem(`overlay.${k}`, state.overlays[k] ? "1" : "0");
-    void show();
+    if (k === "depth" || k === "marks") showStatic();
+    else void show();
   });
 }
 el.currents.addEventListener("change", () => {
@@ -844,6 +1010,8 @@ map.on("click", async (ev) => {
   const arrowLayers = CURRENT_TIERS.map((t) => t.id).filter((id) => map.getLayer(id));
   const arrows = state.currents !== "off" && arrowLayers.length ? map.queryRenderedFeatures(box, { layers: arrowLayers }) : [];
   const arrow = nearest(arrows, ev.point);
+  const markLayers = state.overlays.marks ? MARK_TAP_LAYERS.filter((id) => map.getLayer(id)) : [];
+  const mark = nearest(markLayers.length ? map.queryRenderedFeatures(box, { layers: markLayers }) : [], ev.point);
 
   const div = document.createElement("div");
   div.className = "readout";
@@ -853,6 +1021,21 @@ map.on("click", async (ev) => {
     div.append(p);
   };
   line(`<span class="pos">${formatLatLon(lat, lng)}</span>`);
+  if (mark) {
+    const p = document.createElement("div");
+    p.className = "mark";
+    p.textContent = formatLandmark(mark.properties ?? {});
+    const href = mark.properties?.url;
+    if (typeof href === "string" && href.startsWith("https://")) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "latest readings";
+      p.append(" · ", a);
+    }
+    div.append(p);
+  }
   if (!Number.isNaN(sst)) {
     const seen = new Date(parseRunLabel(run.t).getTime() - age * 3600_000);
     const by = Number.isNaN(src) ? "" : ` by ${sourceName(codes[String(src)] ?? String(src))}`;
@@ -920,5 +1103,7 @@ async function start(): Promise<void> {
   fillRuns();
   await show();
 }
+
+void loadStatic().then(showStatic);
 
 void start();

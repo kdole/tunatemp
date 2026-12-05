@@ -225,6 +225,16 @@ button.icon {
   color: #6c8693;
 }
 
+/* A tapped landmark or buoy (ADR-028). */
+.readout .mark {
+  font-weight: 600;
+  color: #1b3a5c;
+}
+
+.readout .mark a {
+  font-weight: 400;
+}
+
 .seg,
 .overlays {
   display: flex;

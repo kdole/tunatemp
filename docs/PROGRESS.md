@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (clean coastline, ADR-027)_
+_Last updated: 2026-12-05 (offshore landmarks + depth contours, ADR-028)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,11 @@ _Last updated: 2026-12-05 (clean coastline, ADR-027)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Offshore landmarks + depth contours (2026-12-05, ADR-028). Pushed to main 2026-12-05; check the Pages deploy.**
+  - `pipeline/notebooks/build_landmarks.py` → `web/public/landmarks.geojson` (26 named features from `pipeline/static/landmarks.yaml` + 11 NDBC buoys) and `web/public/depth.geojson` (50/100/200/500/1000/1500/2000 fm from ETOPO 2022 15″, 89 KB). Numerics in `tunatemp.landmarks` (+9 tests, pipeline 129). Config `landmarks:` in config.yaml.
+  - Web: "Depths" and "Landmarks" toggles (default on); dashed fathom lines above the colours, under isotherms/fronts; ▲ banks/seamounts (snapped to their shallowest point, "top ~34 fm"), italic canyon names, yellow buoy dots with IDs from zoom 8; tap adds the landmark line, buoys link to the NDBC station page. `formatFathoms`, `formatLandmark` (+2 tests, web 31); smoke checks both files load.
+  - Checked with live data at 1400×900 and 420×800 (screenshots): readable over SST, labels declutter at the region view, buoy and bank taps read right, toggles hide.
+  - Next: Krishna adds own spots (`kind: spot` in landmarks.yaml, re-run the script); live buoy readings (NDBC `realtime2` → `buoys.geojson` per run).
 - **Clean coastline (2026-12-05, ADR-027). Pushed to main 2026-12-05; check the first Actions run with filled grids.**
   - Problem: blocky ~1 km steps, gaps and spill-over where colour layers met the shore (MUR mask vs. the base map's OSM coast).
   - Pipeline: value grids fill empty land cells and sea cells ≤ 2 cells from land from the nearest clear sea cell ≤ 3 cells away (`grid.coast`, `extend_to_coast`, `coast_fill_cells`). The sea band came from Krishna's look at the first version: the sources drop the coastal pixel ~30 % of the time, which still left gaps. +3 tests.

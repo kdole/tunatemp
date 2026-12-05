@@ -39,12 +39,13 @@ tunatemp/
 │   │   ├── serve.py           `tunatemp serve <dir>`: a `run --out` folder for the local app (CORS + gzip)
 │   │   └── cli.py             `tunatemp run --at <ts> [--layers ...]`
 │   ├── static/                small static inputs committed to git: the region's MUR land mask (ADR-019)
-│   ├── notebooks/             Phase 0 exploration (outputs stripped); one-off tools (build_land.py, ADR-027)
+│   ├── notebooks/             Phase 0 exploration (outputs stripped); one-off tools (build_land.py, ADR-027; build_landmarks.py, ADR-028)
 │   └── tests/
 ├── web/                       Vite + TS app
 │   ├── src/main.ts            map, panel, tap readout
 │   ├── src/lib/               valuegrid (decode, Mercator lookup), colormap, manifest, format (+ vitest tests)
 │   ├── public/land.geojson    OSM land for the region, drawn over the data layers (ADR-027)
+│   ├── public/landmarks.geojson, depth.geojson   named banks/seamounts/canyons, NDBC buoys; depth contours in fathoms (ADR-028)
 │   └── scripts/smoke.mjs      headless-Chrome check with synthetic data (CI) or --live
 ├── worker/                    wrangler.toml + cron dispatch Worker
 └── .github/workflows/

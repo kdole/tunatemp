@@ -8,6 +8,8 @@ import {
   formatChlObs,
   formatTime,
   formatCurrent,
+  formatFathoms,
+  formatLandmark,
   formatLatLon,
   formatScenes,
   formatSstStatus,
@@ -93,5 +95,20 @@ describe("reused layers", () => {
     expect(formatCarried("2026-12-04T19Z")).toBe(` (from the ${when} run; this hour's download failed)`);
     expect(formatCarried("odd")).toBe(" (from the odd run; this hour's download failed)");
     expect(formatCarried(undefined)).toBe("");
+  });
+});
+
+describe("landmarks", () => {
+  it("formats fathoms", () => {
+    expect(formatFathoms(182.88)).toBe("100 fm");
+    expect(formatFathoms(62)).toBe("34 fm");
+  });
+  it("describes peaks, canyons, buoys and own spots", () => {
+    expect(formatLandmark({ name: "Cordell Bank", kind: "bank", depth_m: 62 })).toBe("Cordell Bank, top ~34 fm");
+    expect(formatLandmark({ name: "Monterey Canyon", kind: "canyon" })).toBe("Monterey Canyon");
+    expect(formatLandmark({ name: "San Francisco", kind: "buoy", id: "46026", owner: "NDBC", depth_m: 53 })).toBe(
+      "Buoy 46026 San Francisco (NDBC), in 29 fm",
+    );
+    expect(formatLandmark({ name: "The Spot", kind: "spot", note: "Albacore Aug 2025" })).toBe("The Spot. Albacore Aug 2025");
   });
 });

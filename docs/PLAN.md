@@ -67,6 +67,7 @@ Point Sur (36.31° N) to Punta Gorda (40.25° N), reaching 100 nm offshore at th
 - [x] Altimetry: sea-level anomaly (minus regional mean) + geostrophic current arrows, CMEMS L4 NRT (ADR-021, 2026-12-04). Later: SWOT-enhanced product, height contours
 - [x] Chlorophyll: mark where the data is filled vs. observed (CMEMS flags + days since observed; PACE not merged: little extra coverage and a 5–50 % bias, ADR-022)
 - [ ] Optional: chlorophyll fronts (the gradient of log₁₀ chlorophyll)
+- [x] Offshore landmarks: named banks/seamounts/canyons, NDBC buoy positions, depth contours in fathoms (ADR-028, 2026-12-05). Next: live buoy readings
 
 ### Phase 5 — On the water
 - [ ] Installable web app (PWA): cache the app + the latest run's files (whole files, no range requests) so it works offline

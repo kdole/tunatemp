@@ -156,3 +156,32 @@ export function formatSigned(v: number): string {
   const r = Math.round(v);
   return r > 0 ? `+${r}` : r < 0 ? `−${-r}` : "0";
 }
+
+const M_PER_FATHOM = 1.8288;
+
+/** Depth in metres → "34 fm" (fathoms, as on charts and plotters). */
+export function formatFathoms(m: number): string {
+  return `${Math.round(m / M_PER_FATHOM)} fm`;
+}
+
+export interface LandmarkProps {
+  name?: string;
+  kind?: string;
+  depth_m?: number;
+  id?: string;
+  owner?: string;
+  note?: string;
+}
+
+/** One-line description of a landmark (ADR-028): "Cordell Bank, top ~34 fm",
+ * "Buoy 46026 San Francisco (NDBC), in 29 fm", "Monterey Canyon". Depths are from ETOPO 2022
+ * (~450 m cells), so a bank's real top can be shallower: hence the "~". */
+export function formatLandmark(p: LandmarkProps): string {
+  const d = typeof p.depth_m === "number" ? p.depth_m : null;
+  if (p.kind === "buoy") {
+    const who = p.owner ? ` (${p.owner})` : "";
+    return `Buoy ${p.id ?? ""} ${p.name ?? ""}${who}${d != null ? `, in ${formatFathoms(d)}` : ""}`.replace(/ {2,}/g, " ");
+  }
+  const top = d != null ? `, top ~${formatFathoms(d)}` : "";
+  return `${p.name ?? "?"}${top}${p.note ? `. ${p.note}` : ""}`;
+}

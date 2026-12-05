@@ -123,3 +123,13 @@ Pipeline (Phase 4, ADR-020): group `currents` → `currents_hfr_1h`, `currents_h
 
 ## Base map
 OpenFreeMap `positron` (`https://tiles.openfreemap.org/styles/positron`), free, no key (ADR-015). Fallback: a self-hosted Protomaps extract on R2.
+
+## Landmarks and bathymetry (static, ADR-028)
+Built once by `notebooks/build_landmarks.py`; verified 2026-12-05.
+- **Bathymetry: ETOPO 2022 15″** — CoastWatch ERDDAP `ETOPO_2022_v1_15s` (also `upwell`), variable `z` (m, positive up), latitude ascending. Region + 0.25° = 1117 × 1285 cells, a few MB as `.nc`. Smooths small pinnacles: Cordell Bank's shallowest cell is 62 m (~34 fm); the real top is shallower. `upwell` also has `GEBCO_2020` and `srtm15plus` at 15″.
+- **Undersea feature names:**
+  - GEBCO gazetteer ArcGIS service (`https://services2.arcgis.com/C8EMgrsFcRFL6LrL/ArcGIS/rest/services/Undersea_Features/FeatureServer`, layers 0 points / 1 lines / 2 polygons, `f=geojson` with an envelope query): only 13 features in the region (canyons, Guide/Pioneer/Taney seamounts, Mendocino Fracture Zone); **no Cordell Bank, Rittenburg Bank, Gumdrop Seamount**.
+  - **Marine Regions** REST (`https://www.marineregions.org/rest/getGazetteerRecordsByName.json/<name>/false/false`): has all of them (GEBCO + ACUNS names), positions mostly rounded to the arc-minute. `getGazetteerRecordsByLatLong` returns only big containing areas (oceans, provinces), and `getGazetteerRecordsByType` pages 100 at a time over the world (minutes per type), so the YAML was filled by name lookups.
+  - USGS GNIS `DomesticNames_CA` has almost no undersea names (they're not in the domestic file); it has nearshore shoals (Fanny Shoal, Four Fathom Bank, Potatopatch Shoal).
+- **Buoys: NDBC `https://www.ndbc.noaa.gov/activestations.xml`** — 1,357 stations; in the region 11 moored (`type` buoy/usv): NDBC 46012 (listed as `usv`, and again as `1801589` at the same spot), 46013, 46014, 46026, 46042; MBARI 46092; Scripps/CDIP 46213, 46214, 46236, 46237, 46239. The rest are piers/tide gauges (`fixed`). Station page `https://www.ndbc.noaa.gov/station_page.php?station=<id>`.
+

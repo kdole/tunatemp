@@ -1,0 +1,50 @@
+# Named offshore landmarks for the app (ADR-028). Built into web/public/landmarks.geojson by
+# notebooks/build_landmarks.py; re-run it after editing and commit both files.
+#
+# kind: bank | seamount | shoal | knoll | canyon | escarpment | ridge | spot (your own)
+#   Peaks (bank, seamount, shoal, knoll) are moved to the shallowest ETOPO cell within
+#   landmarks.snap_km of the position below (config.yaml) and labelled with that depth;
+#   `snap_km: 0` keeps the position as given.
+# rank: 1 = shown from the widest zoom, 2 = from zoom ~8, 3 = from zoom ~9.
+# note: optional, shown in the popup.
+#
+# Positions: Marine Regions gazetteer (IHO-IOC GEBCO / US ACUNS names, MRGID in the comment;
+# most rounded to the arc-minute) unless noted. Checked 2026-12-05.
+
+features:
+  # --- Gulf of the Farallones and Point Reyes ---
+  - {name: Cordell Bank, kind: bank, lat: 38.0, lon: -123.416667, rank: 1} # 34634
+  - {name: Rittenburg Bank, kind: bank, lat: 37.883333, lon: -123.333333, rank: 1} # 35156
+  - {name: Fanny Shoal, kind: shoal, lat: 37.7777, lon: -123.1719, rank: 2, snap_km: 2} # USGS GNIS
+  - {name: Farallon Escarpment, kind: escarpment, lat: 37.7, lon: -123.166667, rank: 3} # 34596
+  - {name: Bodega Canyon, kind: canyon, lat: 38.233333, lon: -123.583333, rank: 2} # 6280
+
+  # --- Off San Francisco and Half Moon Bay ---
+  - {name: Gumdrop Seamount, kind: seamount, lat: 37.45, lon: -123.466667, rank: 1} # 35696
+  - {name: Pioneer Seamount, kind: seamount, lat: 37.3564, lon: -123.42768, rank: 1} # 6192
+  - {name: Guide Seamount, kind: seamount, lat: 37.01557, lon: -123.34844, rank: 1} # 6415
+  - {name: Pioneer Canyon, kind: canyon, lat: 37.283333, lon: -123.25, rank: 1} # 34194
+
+  # --- Monterey Bay and Big Sur ---
+  - {name: Ascension Canyon, kind: canyon, lat: 36.916667, lon: -122.466667, rank: 2} # 34731
+  - {name: Año Nuevo Canyon, kind: canyon, lat: 36.85, lon: -122.4, rank: 3} # 36202
+  - {name: Cabrillo Canyon, kind: canyon, lat: 36.816667, lon: -122.3, rank: 3} # 36013
+  - {name: Monterey Canyon, kind: canyon, lat: 36.666667, lon: -122.083333, rank: 1} # 6100
+  - {name: Soquel Canyon, kind: canyon, lat: 36.8, lon: -122.0, rank: 3} # 5895
+  - {name: Carmel Canyon, kind: canyon, lat: 36.533333, lon: -121.966667, rank: 3} # 34270
+  - {name: Sur Ridge, kind: ridge, lat: 36.35, lon: -122.316667, rank: 2} # 34979
+  - {name: Sur Canyon, kind: canyon, lat: 36.1, lon: -122.066667, rank: 3} # 5903
+  - {name: Partington Canyon, kind: canyon, lat: 36.133333, lon: -121.75, rank: 3} # 34730
+  - {name: Taney Seamounts, kind: seamount, lat: 36.75, lon: -125.333333, rank: 1, snap_km: 15} # 5914 (a chain; label on the shallowest)
+
+  # --- Point Arena to Cape Mendocino ---
+  - {name: Arena Canyon, kind: canyon, lat: 38.966667, lon: -124.116667, rank: 2} # 6472
+  - {name: Navarro Canyon, kind: canyon, lat: 39.083333, lon: -124.116667, rank: 3} # 35361
+  - {name: Noyo Canyon, kind: canyon, lat: 39.516667, lon: -124.333333, rank: 2} # 6162
+  - {name: Vizcaino Canyon, kind: canyon, lat: 39.583333, lon: -124.466667, rank: 3} # 5950
+  - {name: Delgada Canyon, kind: canyon, lat: 40.033333, lon: -124.166667, rank: 2} # 6342
+  - {name: Spanish Canyon, kind: canyon, lat: 40.1, lon: -124.3, rank: 3} # 34374
+  - {name: Mendocino Canyon, kind: canyon, lat: 40.366667, lon: -124.45, rank: 3} # 34248
+
+  # --- Your own spots (kind: spot) ---
+  # - {name: The Football, kind: spot, lat: 37.0, lon: -123.0, rank: 1, note: "…"}

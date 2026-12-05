@@ -218,6 +218,18 @@ try {
   else if (!opts.live && fronts !== "1") problems.push(`expected 1 front line drawn, got ${fronts}`);
   else console.log(`front lines drawn: ${fronts}`);
 
+  // Static layers (ADR-028): depth contours and landmarks load from the app's own files.
+  {
+    const counts = await page
+      .waitForFunction(() => document.documentElement.dataset.landmarks, null, { timeout: TIMEOUT_MS })
+      .then(() => page.evaluate(() => ({ ...document.documentElement.dataset })))
+      .catch(() => null);
+    if (!counts) problems.push("landmarks never loaded");
+    else if (!(Number(counts.landmarks) > 10) || !(Number(counts.depth) > 3))
+      problems.push(`landmarks ${counts.landmarks}, depth levels ${counts.depth}`);
+    else console.log(`landmarks: ${counts.landmarks}; depth levels: ${counts.depth}`);
+  }
+
   // Tap the middle of the map (inside the region) → a popup with a °F reading.
   const box = await page.locator("#map").boundingBox();
   await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
