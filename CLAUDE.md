@@ -16,7 +16,7 @@ Served at https://tunatemp.com. Single developer (Krishna), personal use first.
 - `docs/` — PLAN, ARCHITECTURE, DECISIONS, data-sources, PROGRESS
 
 ## Commands
-- Pipeline (`cd pipeline`): `uv run pytest` · `uv run ruff check . && uv run ruff format --check .` · `uv run --env-file .env tunatemp run [--at 2025-08-17T20] [--layers sst chl] [--out out/x]` (no `--out` = publish to R2).
+- Pipeline (`cd pipeline`): `uv run pytest` · `uv run ruff check . && uv run ruff format --check .` · `uv run --env-file .env tunatemp run [--at 2025-08-17T20] [--layers sst chl] [--out out/x]` (no `--out` = publish to R2) · `uv run tunatemp health [--days 7]` (run summary from the public manifest: per-group ok/carried/missing, outage streaks, servers, errors).
 - Web (`cd web`): `npm test` (vitest) · `npm run typecheck` · `npm run build && npm run smoke` (hermetic headless check; `-- --live --screenshot f.png` for real data).
 - Worker (`cd worker`): `npm run typecheck` · `npm run deploy` (run `npx wrangler login` first and `npx wrangler logout` after; normally logged out) · `npx wrangler tail` for live logs. Token rotation: `pbpaste | npx wrangler secret put GITHUB_DISPATCH_TOKEN`.
 - GitHub: `gh` is authenticated with a fine-grained PAT. `gh workflow run pipeline.yml -R kdole/tunatemp [-f at=… -f layers=…]`.

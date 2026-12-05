@@ -10,6 +10,7 @@ import {
   formatCurrent,
   formatLatLon,
   formatScenes,
+  formatSstStatus,
   formatSigned,
   parseRunLabel,
   sourceName,
@@ -30,7 +31,28 @@ describe("format", () => {
 describe("composite and break wording", () => {
   it("names sources", () => {
     expect(sourceName("n21")).toBe("NOAA-21");
-    expect(formatScenes({ goes18: 24, n20: 1, n21: 3 })).toBe("GOES-18 24 h, NOAA-20 1 pass, NOAA-21 3 passes");
+    expect(formatScenes({ goes18: 24, n20: 1, n21: 3 })).toBe(
+      "GOES-18 24 hourly scenes, NOAA-20 1 pass, NOAA-21 3 passes",
+    );
+  });
+  it("separates the composite's coverage from the newest scene's", () => {
+    const e = {
+      window_h: 24,
+      clear_frac: 0.623,
+      data_time: "2026-12-04T23:00:00Z",
+      newest_source: "goes18",
+      newest_clear_frac: 0.146,
+      scenes: { goes18: 21, n20: 4 },
+    };
+    const when = formatTime(new Date(e.data_time));
+    expect(formatSstStatus(e, 24)).toBe(
+      `24 h composite: 62% of the sea clear. Newest scene ${when} (GOES-18, 15% clear). ` +
+        "From GOES-18 21 hourly scenes, NOAA-20 4 passes.",
+    );
+    // Older runs: no newest-scene fields; a failed source is named.
+    expect(formatSstStatus({ clear_frac: 0.3, data_time: e.data_time, source_errors: { n21: "x" } }, 72)).toBe(
+      `72 h composite: 30% of the sea clear. Newest scene ${when}. From GOES-18 (missing: NOAA-21).`,
+    );
   });
   it("formats a break in °F and °F per nautical mile", () => {
     // 0.15 °C/km = 0.27 °F/km = 0.5 °F/nm

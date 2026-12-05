@@ -10,7 +10,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import xarray as xr
@@ -26,6 +26,9 @@ CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # AD
 CHL_FLAG_INTERPOLATED = 2
 SSH_DATASET = "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D"  # ADR-021
 HFR_DATASET = "ucsdHfrW6"  # IOOS HFRNet US West Coast hourly totals, 6 km
+
+if TYPE_CHECKING:
+    from tunatemp.composite import Scene
 
 
 @dataclass
@@ -231,6 +234,7 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
             continue
         c = cp.composite(inside, w_start, at64, pref)
         newest = max(c.newest.values())
+        latest = newest_scene_clear(inside, sea_a)
         meta = {
             "sources": sorted(c.scenes),
             "window_h": w,
@@ -238,6 +242,9 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
             "newest": {k: iso(v) for k, v in sorted(c.newest.items())},
             "data_time": iso(newest),
             "data_time_note": "newest scene or pass in the window",
+            # The newest scene alone (clear_frac is the whole composite's coverage).
+            "newest_source": latest[0],
+            "newest_clear_frac": latest[1],
             "fetch": fetch,
             **({"granules_found": granules} if granules else {}),
             **({"source_errors": errors} if errors else {}),
@@ -317,6 +324,14 @@ def mur_background(ctx: Context) -> list[Layer]:
         "server": server,
     }
     return [Layer("mur_bg", mur_d, vg.SST_C_COARSE, {**meta, **stats(mur_d, ctx.sea)})]
+
+
+def newest_scene_clear(scenes: list[Scene], sea: np.ndarray) -> tuple[str, float]:
+    """Source and open-sea clear fraction of the newest scene (scenes at the same time merged)."""
+    t = max(np.datetime64(s.time, "s") for s in scenes)
+    same = [s for s in scenes if np.datetime64(s.time, "s") == t]
+    clear = np.logical_or.reduce([np.isfinite(s.sst) for s in same]) & sea
+    return same[-1].source, round(float(clear.sum() / max(sea.sum(), 1)), 3)
 
 
 def days_since_observed(flags: np.ndarray, days: np.ndarray, lookback_days: int) -> np.ndarray:

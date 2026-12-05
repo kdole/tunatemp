@@ -85,11 +85,51 @@ export function sourceName(id: string): string {
   return SOURCE_NAMES[id] ?? id;
 }
 
-/** "GOES-18 24 scenes, NOAA-20 4 passes" from a composite's `scenes` counts. */
+/** "GOES-18 24 hourly scenes, NOAA-20 4 passes" from a composite's `scenes` counts. */
 export function formatScenes(scenes: Record<string, number>): string {
   return Object.entries(scenes)
-    .map(([k, n]) => `${sourceName(k)} ${n} ${k === "goes18" ? "h" : n === 1 ? "pass" : "passes"}`)
+    .map(([k, n]) =>
+      k === "goes18"
+        ? `${sourceName(k)} ${n} hourly ${n === 1 ? "scene" : "scenes"}`
+        : `${sourceName(k)} ${n} ${n === 1 ? "pass" : "passes"}`,
+    )
     .join(", ");
+}
+
+const pct = (f: number): string => `${Math.round(f * 100)}%`;
+
+/**
+ * The SST composite's status: its coverage, then the newest scene on its own (older runs lack
+ * `newest_clear_frac`), then what went into it.
+ * "24 h composite: 62% of the sea clear. Newest scene Fri, Dec 4, 3:00 PM (GOES-18, 15% clear).
+ *  From GOES-18 21 hourly scenes, NOAA-20 4 passes."
+ */
+export function formatSstStatus(
+  e: {
+    window_h?: unknown;
+    clear_frac?: number;
+    data_time?: string;
+    newest_source?: unknown;
+    newest_clear_frac?: unknown;
+    scenes?: unknown;
+    source_errors?: unknown;
+  },
+  window: number,
+): string {
+  const head = `${e.window_h ?? window} h composite` + (e.clear_frac != null ? `: ${pct(e.clear_frac)} of the sea clear` : "");
+  const detail = [
+    typeof e.newest_source === "string" ? sourceName(e.newest_source) : "",
+    typeof e.newest_clear_frac === "number" ? `${pct(e.newest_clear_frac)} clear` : "",
+  ].filter(Boolean);
+  const when = e.data_time ? formatTime(new Date(e.data_time)) : "?";
+  const newest = `Newest scene ${when}` + (detail.length ? ` (${detail.join(", ")})` : "");
+  const scenes =
+    e.scenes && typeof e.scenes === "object" ? formatScenes(e.scenes as Record<string, number>) : "GOES-18";
+  const failed =
+    e.source_errors && typeof e.source_errors === "object"
+      ? ` (missing: ${Object.keys(e.source_errors).map(sourceName).join(", ")})`
+      : "";
+  return `${head}. ${newest}. From ${scenes}${failed}.`;
 }
 
 const KM_PER_NM = 1.852;

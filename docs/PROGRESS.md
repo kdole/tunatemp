@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-04 (scene cache invalidation: SCENE_VERSION; cache only what was received)_
+_Last updated: 2026-12-05 (cache rebuild confirmed; `tunatemp health`; SST status wording)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,12 @@ _Last updated: 2026-12-04 (scene cache invalidation: SCENE_VERSION; cache only w
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Run health + SST status wording (2026-12-05).**
+  - **Cache rebuild confirmed:** 03Z run on 3e030c8 (first with the SCENE_VERSION key): GOES 0 cached + 67 new, VIIRS 19 new; SST 60 s, run 84 s; all groups ok (currents back after 01Z–02Z carry-forward).
+  - **`tunatemp health [--days N] [--manifest URL|file]`** (`health.py`, public manifest, no secrets): runs published, hours with no run, run time and publish delay, per group ok/carried/missing + median/max s + longest consecutive bad streak (how long outages last) + server that delivered, and errors grouped by short reason ("coastwatch: dataset unknown (reloading) | upwell: …"). +3 tests.
+  - **SST status wording:** Krishna read "GOES-18 21 h … Newest 3:00 PM, 62% clear" as the 3 PM scene being 62% clear. It was 14.6 %; 62 % is the 24 h composite's coverage (per-scene check from the R2 cache: no scene that day > 18 % clear; GOES 4–8 AM PST 0.5–3 %). Pipeline now publishes `newest_source` + `newest_clear_frac` on SST entries; the status reads "24 h composite: 62% of the sea clear. Newest scene Fri, Dec 4, 3:00 PM (GOES-18, 15% clear). From GOES-18 21 hourly scenes, NOAA-20 4 passes, NOAA-21 3 passes." (`formatSstStatus`). Older runs show the line without the newest-scene detail. Tests: pipeline 101, web 30; smoke checks the wording.
+  - Noticed: HF radar "latest hour" was 17Z at the 23Z run (~6 h latency), the same as `carry_forward_h.currents`.
+  - Open question: GOES hours near dawn are almost empty (0.5–3 % clear). Fog/stratus, or the quality filter at the day/night transition? Not checked.
 - **Download reliability: fallbacks, scene cache, carry-forward (2026-12-04, ADR-024).** First two runs after ADR-023: 20Z blacklisted by CoastWatch (no GOES/MUR/currents, done in 71 s), 21Z HF radar 404 "Currently unknown datasetID" (44 s of useless retries). Across ~24 runs on 2026-12-04, CoastWatch cost data in ~10.
   - ERDDAP: MUR and HF radar try CoastWatch then **upwell.pfeg.noaa.gov** (same IDs, same freshness); unknown-dataset 404 isn't retried; range end at the advertised newest time → `(last)` (upwell quirk found while testing).
   - GOES-18: CoastWatch, else **PO.DAAC** `G18-ABI-L3C-ACSPO-v2.90` (identical values; 46 MB files, ≤ 24 per run).
@@ -73,7 +79,7 @@ _Last updated: 2026-12-04 (scene cache invalidation: SCENE_VERSION; cache only w
 2. Krishna: look at tunatemp.com on a phone (breaks readable? isotherms useful? hatching/fade clear?).
 3. Tuning backlog (Phase 3 follow-ups): cold-speckle filter for residual cloud at cloud edges (SW corner on 2025-08-17 makes short fronts); `polar_preference_h` (0 now — should VIIRS beat GOES within ~2 h?); day/night skin warming; compare against NOAA's `sst_front_position` from the GOES L3C file.
 4. **Phase 4:** chlorophyll observed vs. filled is deployed (`chl_obs_age_d` published by the hourly runs, confirmed 2026-12-05). Krishna looks at Sea height (and altimetry arrows) and the chl hatching on a phone. Optional: chlorophyll fronts (log₁₀ gradient). Altimetry follow-ups: height contours instead of/around the blocky coastal fill; SWOT-enhanced product. Then altimetry (SLA minus regional mean / geostrophic currents, CMEMS), then chlorophyll observed vs. filled. Currents follow-ups: compare current edges with temp breaks on the reference days (needs `--at` archive runs; HFR on ERDDAP goes back to 2026-09 only per `actual_range`, so summer-2025 days may need another source); 2 km nearshore; particles. Phase 3 tuning (item 3) is better done later against the reference days.
-5. Reliability (ADR-024 done): first Actions runs confirmed the cache (SST 78 s cold → 14 s warm). **First run on dbec042 (from 2026-12-05 03:10) should rebuild the cache once** (new tag; GOES `cached: 0`, SST ~80 s), then warm again; old tag pruned within ~4 days. Check a week of `runs[].info` / job summaries for how often each group is `missing` or `carried`, and whether upwell ever blacklists us too. If NOAA as a whole is unreachable, only GOES has a non-NOAA fallback; NDBC THREDDS (`hfradar_uswc_6km`) is still untried for HF radar, and is now the most useful next fallback: CoastWatch and upwell lose `ucsdHfrW6` together during reloads (2026-12-05 01–02Z).
+5. Reliability (ADR-024 done; cache rebuild on the new key confirmed 2026-12-05 03Z). Around 2026-12-11 run `uv run tunatemp health --days 7` and check for how often each group is `missing` or `carried`, and whether upwell ever blacklists us too. If NOAA as a whole is unreachable, only GOES has a non-NOAA fallback; NDBC THREDDS (`hfradar_uswc_6km`) is still untried for HF radar, and is now the most useful next fallback: CoastWatch and upwell lose `ucsdHfrW6` together during reloads (2026-12-05 01–02Z).
 6. Housekeeping: confirm the `tunatemp-dispatch` PAT's exact expiry in GitHub settings (logged as ~2027-12-04); re-check whether NOAA-20 chlorophyll on CoastWatch is still stalled.
 
 ### Hand-off notes (2026-12-03)

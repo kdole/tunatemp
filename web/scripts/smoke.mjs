@@ -115,7 +115,7 @@ const manifest = {
       layers: {
         sst_24h: layerEntry("sst_24h", {
           data_time: "2026-12-03T11:00:00Z", clear_frac: 0.7, range: [12, 19], window_h: 24,
-          scenes: { goes18: 24, n20: 3 },
+          scenes: { goes18: 24, n20: 3 }, newest_source: "goes18", newest_clear_frac: 0.15,
         }),
         sst_24h_age: layerEntry("sst_24h_age", {}),
         sst_24h_source: layerEntry("sst_24h_source", {}),
@@ -271,6 +271,13 @@ try {
     if (!/Currents not available/.test(st ?? "")) problems.push(`missing currents not reported: ${st}`);
   }
   await page.selectOption("#currents", "off");
+
+  // SST status separates the composite's coverage from the newest scene's.
+  {
+    const st = await page.locator("#status").textContent();
+    const want = opts.live ? /h composite: \d+% of the sea clear\. Newest scene/ : /24 h composite: 70% of the sea clear\. Newest scene .*\(GOES-18, 15% clear\)/;
+    if (!want.test(st ?? "")) problems.push(`SST status wording: ${st}`);
+  }
 
   // Switch to chlorophyll: still no errors.
   await page.locator('input[name="layer"][value="chl"]').check();

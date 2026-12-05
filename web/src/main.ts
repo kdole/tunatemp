@@ -14,7 +14,7 @@ import {
   formatChlObs,
   formatCurrent,
   formatLatLon,
-  formatScenes,
+  formatSstStatus,
   formatSigned,
   formatTime,
   parseRunLabel,
@@ -609,12 +609,7 @@ function updateStatus(): void {
   if (state.layer === "sst") {
     const e = okLayer(run, `sst_${w}h`);
     if (e) {
-      const scene = e.data_time ? formatTime(new Date(e.data_time)) : "?";
-      const clear = e.clear_frac != null ? `, ${Math.round(e.clear_frac * 100)}% clear` : "";
-      const scenes =
-        e.scenes && typeof e.scenes === "object" ? formatScenes(e.scenes as Record<string, number>) : "GOES-18";
-      const failed = e.source_errors ? ` (missing: ${Object.keys(e.source_errors).map(sourceName).join(", ")})` : "";
-      lines.push(`Newest clear pixel in ${e.window_h ?? w} h from ${scenes}${failed}. Newest ${scene}${clear}.`);
+      lines.push(formatSstStatus(e, w));
       const fr = okVector(run, `fronts_${w}h`);
       if (fr && typeof fr.features === "number") lines.push(`${fr.features} temperature breaks.`);
       else if (state.overlays.fronts) lines.push("Temperature breaks not available in this run.");

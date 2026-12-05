@@ -30,8 +30,17 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--at", help="run hour, UTC ISO, e.g. 2025-08-17T20 (default: this hour)")
     run.add_argument("--layers", nargs="*", help="only these groups (sst chl mur currents ssh)")
     run.add_argument("--out", help="write to this local folder instead of R2")
+    health = sub.add_parser("health", help="summarize recent runs from the published manifest")
+    health.add_argument("--days", type=float, default=7, help="look back this many days (7)")
+    health.add_argument("--manifest", help="manifest URL or file (default: data.tunatemp.com)")
     args = parser.parse_args(argv)
 
+    if args.command == "health":
+        from tunatemp.health import MANIFEST_URL, format_health, load_manifest, summarize
+
+        m = load_manifest(args.manifest or MANIFEST_URL)
+        print(format_health(summarize(m, datetime.now(UTC), args.days)))
+        return 0
     cfg = load_config(args.config)
     if args.command == "show-config":
         print(f"region: {cfg['region']['name']}  bbox [W,S,E,N]: {cfg.bbox.as_list()}")
