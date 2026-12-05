@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-04 (fallback hosts, SST scene cache, carry-forward, ADR-024)_
+_Last updated: 2026-12-04 (scene cache invalidation: SCENE_VERSION; cache only what was received)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -28,6 +28,7 @@ _Last updated: 2026-12-04 (fallback hosts, SST scene cache, carry-forward, ADR-0
   - **Carry-forward**: a failed mur/chl/ssh (≤ 72 h) or currents (≤ 6 h) group reuses the newest earlier run's layers (same-hour re-runs included, which also fixes "a worse re-run replaces a better one"). App appends "from the … run; this hour's download failed".
   - Live checks: PO.DAAC fallback (3 h in 7 s, same clear pixels as CoastWatch); MUR + HF radar via upwell with CoastWatch unreachable. Tests: pipeline 92 (+16), web 28 (+1); smoke passes.
   - **Deployed (1caed08), first Actions runs:** 22Z cold: GOES 0 cached + 67 new (72 h asked, 69 settled), VIIRS 16 new, 102 scenes cached; SST group 78 s, run 102 s. 23Z warm: GOES 66 cached + 1 new (4 h asked: the newest ~3 h aren't published yet, so they're asked every run), VIIRS 16 cached + 2 new, 3 stored; SST group 14 s, run 32 s. All groups ok, no fallback or carry-forward needed yet. (The `pipeline-static` Actions cache warns "path does not exist" every run: expected, since the mask comes from `pipeline/static/` and the cache dir is only created for an uncommitted bbox.)
+  - **Cache invalidation review (ADR-024 addendum):** the cache key now includes `cache.SCENE_VERSION`, which a checksum test ties to the readers' output (a reader change fails CI until it's bumped); the cache holds only scenes actually received (clear or cloudy), and GOES missing hours are asked again every run, one request per run of consecutive hours (a known gap at 2026-11-27 12Z cost ~1 s on the warm run). The key change means the next Actions run starts a fresh cache (one ~80 s SST download); the old tag ages out via pruning. Local check: cold 104 scenes, warm 0 downloads. Tests: pipeline 97.
 - **Run review + reliability/diagnostics (2026-12-04, ADR-023).** Reviewed all 22 pipeline runs since 2026-12-03:
   - 18:10: **cancelled at the 20 min job timeout, nothing published** — Copernicus metadata host (`s3.waw3-1.cloudferro.com`) wouldn't accept connections; toolbox defaults made each attempt ~7 min.
   - 05:01, 05:10, 17:10: CoastWatch ERDDAP **IP blacklist** 403 → no GOES/MUR/currents (VIIRS-only SST, 28–55 % clear).

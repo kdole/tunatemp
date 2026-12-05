@@ -78,7 +78,7 @@ runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run get
   chl_gapfilled.grid.*  chl_obs_age_d.grid.*   # chl + days since each cell was observed (ADR-022)
   currents_hfr_1h.geojson  currents_hfr_25h.geojson  # HF radar arrow points (ADR-020), gzip
   ssh_anom.grid.*  ssh_currents.geojson  # altimetry: SLA − regional mean; geostrophic arrows (ADR-021)
-cache/scenes/v1/<grid hash>/<source>/<YYYYMMDDTHHMMSS>.npz  # SST scene cache (ADR-024), pruned by the pipeline
+cache/scenes/v1/<tag>/<source>/<YYYYMMDDTHHMMSS>.npz  # SST scene cache (ADR-024); tag = grid + quality + SCENE_VERSION
 ```
 Run folders are immutable → long cache TTL (1 year); re-running an hour writes a new upload-time folder and replaces that hour's manifest entry, so nothing cached ever goes stale. A layer reused from an earlier run (carry-forward, below) keeps pointing at that run's folder. Lifecycle rule deletes `runs/` objects after 30 days, and the pipeline prunes `manifest.runs[]` to the same window so the manifest never points at deleted files.
 

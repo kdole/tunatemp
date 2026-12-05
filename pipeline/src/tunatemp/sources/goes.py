@@ -7,8 +7,9 @@ same layout as the VIIRS L3U files; on 2026-12-04 17Z the two gave identical cle
 values (max difference 2e-5 °C) and the same newest hour.
 
 Both return only the hours asked for (the caller asks for hours not yet in the scene cache), as
-{hour: SST °C on the analysis grid, or None when the hour has no clear pixel}. An hour that
-isn't published yet is left out, so the next run asks again.
+{hour: SST °C on the analysis grid, or None when the hour has no clear pixel}. An hour not
+received (not published yet, or missing from the dataset) is left out, so the next run asks
+again: the scene cache holds only what was received.
 """
 
 from __future__ import annotations
@@ -55,9 +56,20 @@ def _clear_or_none(a: np.ndarray) -> np.ndarray | None:
     return a if np.isfinite(a).any() else None
 
 
+def consecutive_runs(hours: list[np.datetime64]) -> list[list[np.datetime64]]:
+    """Sorted hours split into runs of consecutive hours."""
+    runs: list[list[np.datetime64]] = []
+    for h in sorted(hours):
+        if runs and h - runs[-1][-1] == np.timedelta64(1, "h"):
+            runs[-1].append(h)
+        else:
+            runs.append([h])
+    return runs
+
+
 def fetch_erddap(cfg: Config, hours: list[np.datetime64], g: LonLatGrid) -> Hours:
-    """`hours` from CoastWatch. Hours at or before the dataset's newest hour but missing from it
-    come back as None (no data), so they aren't asked for again."""
+    """`hours` from CoastWatch: one request per run of consecutive hours, so an old hour that's
+    missing from the dataset (a few a month) costs a tiny request, not the whole window again."""
     from tunatemp.sources import erddap
 
     if not hours:
@@ -66,27 +78,33 @@ def fetch_erddap(cfg: Config, hours: list[np.datetime64], g: LonLatGrid) -> Hour
     info = erddap.fetch_info(SERVER, DATASET)
     newest = info.time_coverage_end
     newest64 = np.datetime64(newest.replace(tzinfo=None), "s") if newest else None
-    first, last = min(hours), max(hours)
-    if newest64 is not None and first > newest64:
-        return {}  # nothing new published yet
-    ds = erddap.fetch_subset(
-        info,
-        ["sea_surface_temperature", "quality_level", "sses_bias"],
-        cfg.bbox,
-        time=(_iso(first), _iso(last)),
-    )
-    # ERDDAP snaps range ends to the nearest timestep: keep only the hours asked for.
+    out: Hours = {}
+    for run in consecutive_runs(hours):
+        if newest64 is not None and run[0] > newest64:
+            continue  # not published yet
+        ds = erddap.fetch_subset(
+            info,
+            ["sea_surface_temperature", "quality_level", "sses_bias"],
+            cfg.bbox,
+            time=(_iso(run[0]), _iso(run[-1])),
+        )
+        out |= hours_from_subset(ds, run, g, q_min)
+    return out
+
+
+def hours_from_subset(ds, hours: list[np.datetime64], g: LonLatGrid, q_min: int) -> Hours:
+    """The asked-for `hours` that an ERDDAP `goes_west` subset holds, as {hour: SST, or None for
+    no clear pixel}. Hours it doesn't hold are left out (asked again next run): ERDDAP snaps a
+    range to the nearest timesteps, so the response can also hold hours not asked for."""
     want = set(hours)
     times = [np.datetime64(t, "s") for t in ds.time.values]
     keep = [i for i, t in enumerate(times) if t in want]
-    ds = ds.isel(time=keep)
-    sst = (ds.sea_surface_temperature - ds.sses_bias.fillna(0.0)).where(ds.quality_level >= q_min)
+    sub = ds.isel(time=keep)
+    sst = (sub.sea_surface_temperature - sub.sses_bias.fillna(0.0)).where(
+        sub.quality_level >= q_min
+    )
     stack = to_lonlat_grid(sst, g) if keep else np.empty((0, *g.shape))
-    out: Hours = {times[i]: _clear_or_none(stack[k]) for k, i in enumerate(keep)}
-    for h in hours:
-        if h not in out and newest64 is not None and h <= newest64:
-            out[h] = None
-    return out
+    return {times[i]: _clear_or_none(stack[k]) for k, i in enumerate(keep)}
 
 
 def _hour_of(granule) -> np.datetime64:

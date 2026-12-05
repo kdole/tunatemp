@@ -6,10 +6,11 @@ that is down (CoastWatch blacklisting runner IPs, 2026-12-04) costs only the hou
 good run, and a re-run of an hour can't come out worse than the first try. Scenes with no clear
 pixel are cached as empty markers so cloudy granules aren't downloaded again either.
 
-Keys: `cache/scenes/v1/<grid>/<source>/<YYYYMMDDTHHMMSS>.npz`, where `<grid>` hashes the analysis
-grid and the quality threshold (a config change starts a fresh cache) and the time is the scene's
-observation time. Values are int16 thousandths of °C around 15 °C (−17.7 … 47.7 °C; the same
-encoding as the published SST grids, so a cached run publishes the same values), zlib-compressed.
+Keys: `cache/scenes/v1/<tag>/<source>/<YYYYMMDDTHHMMSS>.npz`, where `<tag>` hashes the analysis
+grid, the quality threshold and `SCENE_VERSION` (so a config change or a reader change starts a
+fresh cache; the old one ages out through `prune`) and the time is the scene's observation time.
+Values are int16 thousandths of °C around 15 °C (−17.7 … 47.7 °C; the same encoding as the
+published SST grids, so a cached run publishes the same values), zlib-compressed.
 
 A cache problem never fails a run: it's logged and the run downloads as if the cache were empty.
 """
@@ -32,6 +33,11 @@ PREFIX = "cache/scenes/v1"
 SCALE, OFFSET = 1000.0, 15.0  # °C = int16 / SCALE + OFFSET, as valuegrid.SST_C
 FILL = np.iinfo(np.int16).min
 CACHE_CONTROL = "no-store"
+# Bump whenever what a cached scene holds changes: the readers (`goes.hours_from_subset`,
+# `viirs.read_granule`: bias correction, quality filter, units), `grid.to_lonlat_grid` or the
+# encoding below. tests/test_cache.py pins a checksum of their output to this number, so such a
+# change fails that test until both are updated.
+SCENE_VERSION = 1
 
 
 def scene_id(t: np.datetime64 | datetime) -> str:
@@ -46,21 +52,25 @@ def id_time(sid: str) -> np.datetime64:
 
 
 def grid_tag(g: LonLatGrid, q_min: int) -> str:
-    h = hashlib.sha1()
+    h = hashlib.sha1(f"scene-v{SCENE_VERSION}".encode())
     h.update(np.asarray(g.lon, np.float64).tobytes())
     h.update(np.asarray(g.lat, np.float64).tobytes())
     h.update(str(q_min).encode())
     return h.hexdigest()[:10]
 
 
+def quantize(sst: np.ndarray | None) -> np.ndarray:
+    """SST °C → the stored int16 (an empty array for no clear pixel)."""
+    if sst is None or not np.isfinite(sst).any():
+        return np.zeros((0, 0), np.int16)
+    lim = np.iinfo(np.int16).max
+    q = np.round((sst - OFFSET) * SCALE).clip(-lim, lim)
+    return np.where(np.isfinite(sst), q, FILL).astype(np.int16)
+
+
 def encode(t: np.datetime64, sst: np.ndarray | None) -> bytes:
     """`sst` None (or no finite pixel) → an empty marker."""
-    if sst is None or not np.isfinite(sst).any():
-        q = np.zeros((0, 0), np.int16)
-    else:
-        lim = np.iinfo(np.int16).max
-        q = np.round((sst - OFFSET) * SCALE).clip(-lim, lim)
-        q = np.where(np.isfinite(sst), q, FILL).astype(np.int16)
+    q = quantize(sst)
     buf = io.BytesIO()
     np.savez_compressed(buf, sst=q, time=np.array(str(np.datetime64(t, "s"))))
     return buf.getvalue()

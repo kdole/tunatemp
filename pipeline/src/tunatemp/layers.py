@@ -155,7 +155,7 @@ def sst_composite(ctx: Context) -> list[Layer | Vector]:
         fetch[goes.SOURCE]["via"] = via
     log(
         f"sst: goes18 {len(cached)} cached + {len(fresh)} new scenes with clear pixels "
-        f"({len(missing)} hours not cached, {len(new)} settled{f' via {via}' if via else ''}; "
+        f"({len(missing)} hours not cached, {len(new)} received{f' via {via}' if via else ''}; "
         f"{time.monotonic() - t0:.0f}s)"
     )
 
