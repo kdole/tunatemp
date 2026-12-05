@@ -29,7 +29,7 @@ from typing import Any
 
 from tunatemp import valuegrid as vg
 from tunatemp.config import Config
-from tunatemp.grid import display_grid, open_sea_mask
+from tunatemp.grid import coast_fill_cells, display_grid, extend_to_coast, open_sea_mask
 from tunatemp.layers import GROUPS, Context, Layer, Vector
 from tunatemp.publish import MANIFEST_KEY, Store, publish_run, run_label
 from tunatemp.util import describe_error, log, with_retries
@@ -152,9 +152,13 @@ def run(
     grid = display_grid(cfg)
     try:
         sea = open_sea_mask(cfg, grid.lon, grid.lat)
+        coast = cfg["grid"].get("coast", {})
+        fill = coast_fill_cells(cfg, grid.lon, grid.lat, float(coast.get("sea_band_cells", 0)))
     except Exception as e:  # noqa: BLE001 — the mask only feeds statistics
         log(f"open-sea mask unavailable ({e}); skipping clear_frac/range", "warning")
-        sea = None
+        sea = fill = None
+        coast = {}
+    coast_cells = float(coast.get("fill_cells", 0))
     ctx = Context(cfg=cfg, at=at, grid=grid, sea=sea, attempts=attempts, sleep=sleep, store=store)
     log(f"run {at:%Y-%m-%dT%HZ}: grid {grid.width}x{grid.height}, groups {names}")
 
@@ -223,7 +227,10 @@ def run(
                     f"{len(data) / 1024:.0f} KB"
                 )
                 continue
-            data, header = vg.encode(layer.values, layer.enc, grid, {"layer": layer.name})
+            values = layer.values
+            if sea is not None and fill is not None:
+                values = extend_to_coast(values, sea, fill, coast_cells)
+            data, header = vg.encode(values, layer.enc, grid, {"layer": layer.name})
             header.update(layer.meta)
             files[f"{layer.name}.grid.bin"] = (data, "application/octet-stream", "gzip")
             files[f"{layer.name}.grid.json"] = (

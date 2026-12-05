@@ -36,13 +36,15 @@ tunatemp/
 │   │   ├── render.py          vectors → GeoJSON (Phase 3)
 │   │   ├── publish.py         R2 upload (boto3 S3 API), manifest write
 │   │   ├── run.py             one run: layer groups with retries → publish
+│   │   ├── serve.py           `tunatemp serve <dir>`: a `run --out` folder for the local app (CORS + gzip)
 │   │   └── cli.py             `tunatemp run --at <ts> [--layers ...]`
 │   ├── static/                small static inputs committed to git: the region's MUR land mask (ADR-019)
-│   ├── notebooks/             Phase 0 exploration (outputs stripped)
+│   ├── notebooks/             Phase 0 exploration (outputs stripped); one-off tools (build_land.py, ADR-027)
 │   └── tests/
 ├── web/                       Vite + TS app
 │   ├── src/main.ts            map, panel, tap readout
 │   ├── src/lib/               valuegrid (decode, Mercator lookup), colormap, manifest, format (+ vitest tests)
+│   ├── public/land.geojson    OSM land for the region, drawn over the data layers (ADR-027)
 │   └── scripts/smoke.mjs      headless-Chrome check with synthetic data (CI) or --live
 ├── worker/                    wrangler.toml + cron dispatch Worker
 └── .github/workflows/

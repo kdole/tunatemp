@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (SST source survey: NESDIS + Metop rejected; HF radar from NDBC THREDDS, ADR-026)_
+_Last updated: 2026-12-05 (clean coastline, ADR-027)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,17 @@ _Last updated: 2026-12-05 (SST source survey: NESDIS + Metop rejected; HF radar 
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Clean coastline (2026-12-05, ADR-027). Pushed to main 2026-12-05; check the first Actions run with filled grids.**
+  - Problem: blocky ~1 km steps, gaps and spill-over where colour layers met the shore (MUR mask vs. the base map's OSM coast).
+  - Pipeline: value grids fill empty land cells and sea cells ≤ 2 cells from land from the nearest clear sea cell ≤ 3 cells away (`grid.coast`, `extend_to_coast`, `coast_fill_cells`). The sea band came from Krishna's look at the first version: the sources drop the coastal pixel ~30 % of the time, which still left gaps. +3 tests.
+  - Web: `web/public/land.geojson` (OSM land from Overpass via `pipeline/notebooks/build_land.py`, Overpass response cached in `pipeline/cache/`) drawn over the data and lines; lakes redrawn over it; taps on land read "Land". Smoke checks a land tap.
+  - Inland water (second look: SST showed in Tomales Bay, Bolinas Lagoon): bays/lagoons behind a mouth < ~0.8 km are an `inland_water` feature painted as plain water over the data; taps there read "Bay or lagoon: not covered".
+  - Checked with a local run (2026-12-05T19Z, sst + chl; MUR failed: ERDDAP unreachable) on the real base map at zooms ~8–12: no gaps, crisp shore, Farallones shown. Pitfalls found: mixed ring winding → fixed (RFC 7946); copying positron's `park` layer painted the marine sanctuaries over the sea → not copied.
+  - `tunatemp serve <dir>` (`serve.py`, +2 tests, pipeline 120): serves a `run --out` folder with CORS + `Content-Encoding: gzip`, so the dev app shows local pipeline output (`?data=http://127.0.0.1:8765/`). Steps in CLAUDE.md.
+  - Third look: a strip of SST along the spit side of Bolinas Lagoon and Bodega Harbor. The keep-within-0.4 km rule measured across the sandspits; now each cut-off piece is inland water as a whole if it reaches > 0.5 km from the ocean.
+  - `exclude_water` (SF Bay) now starts at the Golden Gate Bridge, so Richardson Bay is excluded too (it showed data; too wide a mouth for the inland-water rule).
+  - Re-checked (local run 2026-12-05T22Z, sst mur chl): coastal sea cells empty 0 % (SST) / 1 % (chl), was 29 % / 36 %; no gaps or blotches at zooms ~8–12; bays plain water.
+  - Next: commit + deploy; look on a phone after the first Actions run with extended grids (older runs show the land clip with the old gaps).
 - **Run health + SST status wording (2026-12-05).**
   - **Cache rebuild confirmed:** 03Z run on 3e030c8 (first with the SCENE_VERSION key): GOES 0 cached + 67 new, VIIRS 19 new; SST 60 s, run 84 s; all groups ok (currents back after 01Z–02Z carry-forward).
   - **`tunatemp health [--days N] [--manifest URL|file]`** (`health.py`, public manifest, no secrets): runs published, hours with no run, run time and publish delay, per group ok/carried/missing + median/max s + longest consecutive bad streak (how long outages last) + server that delivered, and errors grouped by short reason ("coastwatch: dataset unknown (reloading) | upwell: …"). +3 tests.

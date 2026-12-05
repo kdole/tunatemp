@@ -18,12 +18,20 @@ region:
   exclude_water:
     - name: SF Bay and Delta
       polygon:
-        [[-122.47, 37.83], [-122.52, 37.92], [-122.56, 38.25], [-121.70, 38.25], [-121.70, 37.40],
-         [-122.20, 37.40], [-122.40, 37.60], [-122.43, 37.80]]
+        # West edge: the Golden Gate Bridge, then over the Marin Headlands (land) so Richardson Bay
+        # is inside.
+        [[-122.477, 37.806], [-122.479, 37.833], [-122.51, 37.86], [-122.55, 37.92], [-122.56, 38.25],
+         [-121.70, 38.25], [-121.70, 37.40], [-122.20, 37.40], [-122.40, 37.60], [-122.43, 37.80]]
 
 grid:
   analysis_deg: 0.02 # native ACSPO L3U/L3C resolution; compositing + fronts run here
   display_deg: 0.01 # display grid column spacing; rows evenly spaced in Web Mercator y (ADR-010)
+  # Published grids fill empty cells along the coast from the nearest clear sea cell (ADR-027):
+  # land (hidden under the app's OSM land layer, so no gaps where MUR's mask and OSM disagree)
+  # and sea cells within sea_band_cells of land (the sources often drop the coastal pixel).
+  coast:
+    fill_cells: 3 # copy from a clear sea cell at most this far away (display cells, ~1 km)
+    sea_band_cells: 2
 
 composite:
   windows_h: [24, 72]

@@ -222,3 +222,38 @@ def open_sea_mask(cfg: Config, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
 
     sea = regrid(mur_mask(cfg), lon, lat, "nearest") == 1
     return sea & ~excluded_water(lon, lat, cfg)
+
+
+def coast_fill_cells(cfg: Config, lon: np.ndarray, lat: np.ndarray, sea_band: float) -> np.ndarray:
+    """Cells the display may fill from nearby clear sea (ADR-027): MUR land or lake, and open-sea
+    cells within `sea_band` cells of it (the sources drop the first coastal pixel in ~30 % of
+    places). Never config `exclude_water` (water the map shows, e.g. SF Bay, stays empty)."""
+    from scipy.ndimage import distance_transform_edt
+
+    from tunatemp.geo import excluded_water
+
+    mur_sea = regrid(mur_mask(cfg), lon, lat, "nearest") == 1
+    coastal = mur_sea & (distance_transform_edt(mur_sea) <= sea_band)
+    return (~mur_sea | coastal) & ~excluded_water(lon, lat, cfg)
+
+
+def extend_to_coast(
+    values: np.ndarray, sea: np.ndarray, fill: np.ndarray, max_cells: float
+) -> np.ndarray:
+    """Copy the nearest clear open-sea value into empty `fill` cells up to `max_cells` away.
+
+    Display only. MUR's ~1 km mask and the base map's OSM coastline disagree by a cell or two,
+    and the sources often drop the coastal pixel, which left gaps along the shore. The app draws
+    OSM land over the data, so values pushed onto land are hidden and the coast is clipped
+    cleanly (ADR-027). Offshore cloud stays empty: only `fill` cells near a clear one change.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    src = sea & np.isfinite(values)
+    if max_cells <= 0 or not src.any():
+        return values
+    dist, (iy, ix) = distance_transform_edt(~src, return_indices=True)
+    todo = fill & ~np.isfinite(values) & (dist <= max_cells)
+    out = values.copy()
+    out[todo] = values[iy[todo], ix[todo]]
+    return out

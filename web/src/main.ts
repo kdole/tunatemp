@@ -230,6 +230,7 @@ map.on("load", () => {
     .setLngLat([home_port.lon, home_port.lat])
     .setPopup(new maplibregl.Popup().setDOMContent(popupText(home_port.name)))
     .addTo(map);
+  addLandLayers();
   addVectorLayers();
   if (root.dataset.mapState !== "error") root.dataset.mapState = "loaded";
 });
@@ -238,9 +239,47 @@ function firstSymbolLayer(): string | undefined {
   return map.getStyle().layers.find((l) => l.type === "symbol")?.id;
 }
 
-/** Isotherms and fronts go above the colour layers but under the base map's place labels. */
+/**
+ * Land drawn over our data (ADR-027). The base map's land is its background, so there is no land
+ * shape to raise; `land.geojson` is OSM land for the region (pipeline/notebooks/build_land.py),
+ * matching the base map's coast. Order: water → our rasters and lines → inland water (bays and
+ * lagoons behind narrow mouths) → land → lakes (redrawn, they were under it) → the base map's land
+ * cover, roads and labels. The pipeline fills the cells along the coast, so there are no gaps.
+ */
+function addLandLayers(): void {
+  const layers = map.getStyle().layers;
+  const w = layers.findIndex((l) => l.id === "water");
+  const above = w >= 0 ? layers[w + 1]?.id : firstSymbolLayer();
+  const water = layers[w];
+  const bg = layers.find((l) => l.type === "background");
+  const color = (bg?.paint as { "background-color"?: string } | undefined)?.["background-color"] ?? "#f2f3f0";
+  const kind = (k: string): maplibregl.FilterSpecification => ["==", ["get", "kind"], k];
+  map.addSource("land", { type: "geojson", data: `${import.meta.env.BASE_URL}land.geojson` });
+  // Bays, lagoons and harbours behind a narrow mouth (Tomales Bay, Bolinas Lagoon…): plain water
+  // over the data, like SF Bay. Then land, added after so it sits above.
+  const waterPaint = water?.type === "fill" ? water.paint : { "fill-color": "#c2c8ca" };
+  map.addLayer({ id: "inland-water", type: "fill", source: "land", filter: kind("inland_water"), paint: waterPaint }, above);
+  map.addLayer({ id: "land", type: "fill", source: "land", filter: kind("land"), paint: { "fill-color": color } }, above);
+  // Lakes and rivers only: the sea stays under our layers. (Not the base map's `park` layer: it
+  // holds the marine sanctuaries, which positron hides under its water.)
+  if (water?.type === "fill") {
+    const filter = ["all", water.filter ?? true, ["!=", ["get", "class"], "ocean"]];
+    map.addLayer({ ...water, id: "lakes-over-land", filter } as maplibregl.FillLayerSpecification, above);
+  }
+}
+
+/** What covers the data at a tap: "land", "inland_water" (both hold filled-in copies), or null. */
+function coverAt(point: maplibregl.PointLike): "land" | "inland_water" | null {
+  const ids = ["land", "inland-water"].filter((id) => map.getLayer(id));
+  if (!ids.length) return null;
+  const f = map.queryRenderedFeatures(point, { layers: ids })[0];
+  return (f?.properties?.kind as "land" | "inland_water" | undefined) ?? null;
+}
+
+/** Isotherms and fronts go above the colour layers but under the land and inland water (or,
+ * without them, the base map's place labels). */
 function addVectorLayers(): void {
-  const below = firstSymbolLayer();
+  const below = map.getLayer("inland-water") ? "inland-water" : firstSymbolLayer();
   map.addSource("isotherms", { type: "geojson", data: EMPTY });
   map.addSource("fronts", { type: "geojson", data: EMPTY });
   map.addLayer(
@@ -791,7 +830,8 @@ map.on("click", async (ev) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
-  const [sst, age, src, chl, chlObsAge, mur, ssh] = names.map((_, i) => at(i));
+  const cover = coverAt(ev.point);
+  const [sst, age, src, chl, chlObsAge, mur, ssh] = names.map((_, i) => (cover ? NaN : at(i)));
   const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
@@ -818,6 +858,8 @@ map.on("click", async (ev) => {
     const by = Number.isNaN(src) ? "" : ` by ${sourceName(codes[String(src)] ?? String(src))}`;
     line(`<span class="big">${cToF(sst).toFixed(1)} °F</span> <span class="dim">(${sst.toFixed(1)} °C)</span>`);
     line(`<span class="dim">seen ${formatTime(seen, false)}${by}, ${formatAgo(Date.now() - seen.getTime())}</span>`);
+  } else if (cover) {
+    line(`<span class="dim">${cover === "land" ? "Land" : "Bay or lagoon: not covered"}</span>`);
   } else {
     line(`<span class="dim">Water temp: no clear view in ${w} h</span>`);
     if (!Number.isNaN(mur)) {

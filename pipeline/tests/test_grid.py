@@ -68,3 +68,61 @@ def test_regrid_linear_exact_for_plane_and_falls_back_to_nearest_at_gaps():
     out = regrid(gap, tl, ty, "linear")
     assert out[0, 0] == pytest.approx(2 * 0.3 + 3 * 0.2)  # nearest source cell (0.3, 0.2)
     assert np.isfinite(out).all()
+
+
+def test_extend_to_coast_fills_land_and_coastal_sea_only():
+    from tunatemp.grid import extend_to_coast
+
+    # Sea in the west (cols 0–4), land east of it.
+    sea = np.zeros((4, 12), bool)
+    sea[:, :5] = True
+    land = ~sea
+    v = np.where(sea, np.arange(4)[:, None] * 10.0 + np.arange(12)[None, :], np.nan)
+    v[1, 4] = np.nan  # coastal pixel dropped by the source
+    v[2, 0] = np.nan  # cloud offshore
+    fill = land.copy()
+    fill[:, 3:5] = True  # coastal sea band
+    out = extend_to_coast(v, sea, fill, 3)
+    # Land within 3 cells of a clear sea cell takes the nearest clear value.
+    assert out[0, 5] == v[0, 4] and out[0, 7] == v[0, 4]
+    assert np.isnan(out[0, 8])  # too far inland
+    assert out[1, 4] in (v[0, 4], v[2, 4], v[1, 3])  # coastal gap filled from a neighbour
+    assert np.isfinite(out[1, 5])
+    assert np.isnan(out[2, 0])  # offshore cloud stays
+    clear = np.isfinite(v)
+    assert np.array_equal(out[clear], v[clear])  # data untouched
+    assert np.isnan(v[0, 5]) and np.isnan(v[1, 4])  # input not modified
+
+
+def test_extend_to_coast_skips_cells_outside_fill_and_empty_fields():
+    from tunatemp.grid import extend_to_coast
+
+    sea = np.zeros((3, 6), bool)
+    sea[:, :3] = True
+    fill = ~sea
+    fill[:, 3] = False  # e.g. SF Bay: water the map shows, not to be painted
+    v = np.where(sea, 1.0, np.nan)
+    out = extend_to_coast(v, sea, fill, 3)
+    assert np.isnan(out[:, 3]).all() and (out[:, 4] == 1.0).all()
+    empty = np.full(sea.shape, np.nan)
+    assert np.isnan(extend_to_coast(empty, sea, fill, 3)).all()
+    assert np.array_equal(extend_to_coast(v, sea, fill, 0), v, equal_nan=True)
+
+
+def test_coast_fill_cells_coastal_band_not_offshore_or_sf_bay():
+    from scipy.ndimage import distance_transform_edt
+
+    from tunatemp.grid import coast_fill_cells, open_sea_mask
+
+    g = display_grid(CFG)
+    sea = open_sea_mask(CFG, g.lon, g.lat)
+    fill = coast_fill_cells(CFG, g.lon, g.lat, 2)
+    d = distance_transform_edt(sea)  # sea cells: distance to the nearest non-sea cell
+    assert fill[sea & (d <= 1)].mean() > 0.9  # the coastal pixel can be filled
+    assert not fill[sea & (d > 3)].any()  # open sea never
+    assert fill[~sea].mean() > 0.8  # land, but not the excluded SF Bay and Delta
+    # Mid SF Bay (water, excluded from sea) is never filled.
+    i = np.argmin(np.abs(g.lat - 37.7))
+    j = np.argmin(np.abs(g.lon - (-122.3)))
+    assert not fill[i, j] and not sea[i, j]
+    assert not coast_fill_cells(CFG, g.lon, g.lat, 0)[sea].any()

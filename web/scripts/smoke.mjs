@@ -255,6 +255,15 @@ try {
     problems.push(`Fit gave ${JSON.stringify(refit)}, expected ${JSON.stringify(fitted)}`);
   else console.log(`colour range: fit ${fitted.min}–${fitted.max}, reset 48–70, fit again ok`);
 
+  // The north-east of the region is land: the land layer covers the data there and a tap reads
+  // "Land" instead of the values the pipeline extends under it (ADR-027).
+  {
+    await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.25);
+    const r = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+    if (!/Land/.test(r ?? "") || /°F|Chl|Sea height/.test(r ?? "")) problems.push(`tap on land read: ${r}`);
+    else console.log(`land tap readout: ${r}`);
+  }
+
   // HF radar currents (25 h mean): arrows load, a tap reads the current in knots.
   await page.selectOption("#currents", "25h");
   const arrows = await page
