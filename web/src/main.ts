@@ -137,7 +137,7 @@ const el = {
 const state = {
   manifest: null as Manifest | null,
   runIndex: 0,
-  layer: "sst" as LayerKey | "none",
+  layer: "sst" as LayerKey,
   window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
   overlays: { fronts: true, iso: false, mur: true, fade: true, depth: true, marks: true } as Record<Overlay, boolean>,
   currents: parseCurrents(localStorage.getItem("currents")),
@@ -720,7 +720,7 @@ function vectorFloor(): string | undefined {
 
 function draw(): void {
   const g = state.current;
-  if (!g || state.layer === "none") return;
+  if (!g) return;
   const def = LAYERS[state.layer];
   const scale = state.scales[state.layer];
   const lut = buildLut(def.ramp);
@@ -782,7 +782,7 @@ async function show(): Promise<void> {
   syncScales(run);
   updateStatus();
   updateLegend();
-  el.window.classList.toggle("hidden", state.layer !== "sst" && state.layer !== "none");
+  el.window.classList.toggle("hidden", state.layer !== "sst");
   if (!run) return;
 
   const w = state.window;
@@ -793,39 +793,34 @@ async function show(): Promise<void> {
     state.overlays.marks ? optional(loadVector(run, "buoys"), "buoys") : null,
   ]);
 
-  if (state.layer === "none") {
+  const p = loadGrid(run, LAYERS[state.layer].grid(w));
+  if (!p) {
+    state.current = null;
     hide("data");
     hide("mur");
   } else {
-    const p = loadGrid(run, LAYERS[state.layer].grid(w));
-    if (!p) {
-      state.current = null;
-      hide("data");
-      hide("mur");
-    } else {
-      const isSst = state.layer === "sst";
-      const chlAge = state.layer === "chl" ? chlAgeLayer(run) : null;
-      try {
-        const [g, age, mur, obsAge] = await Promise.all([
-          p,
-          isSst && state.overlays.fade ? optional(loadGrid(run, `sst_${w}h_age`), "age") : null,
-          isSst && state.overlays.mur ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
-          chlAge ? optional(loadGrid(run, chlAge), "chl observed/filled") : null,
-        ]);
-        await mapReady;
-        if (token !== state.token) return;
-        state.current = g;
-        state.age = age;
-        state.mur = mur;
-        state.chlAge = obsAge;
-        draw();
-        root.dataset.dataState = "loaded";
-      } catch (e) {
-        if (token !== state.token) return;
-        root.dataset.dataState = "error";
-        console.error("grid load failed:", e);
-        el.status.textContent = `Couldn't load this layer: ${(e as Error).message}`;
-      }
+    const isSst = state.layer === "sst";
+    const chlAge = state.layer === "chl" ? chlAgeLayer(run) : null;
+    try {
+      const [g, age, mur, obsAge] = await Promise.all([
+        p,
+        isSst && state.overlays.fade ? optional(loadGrid(run, `sst_${w}h_age`), "age") : null,
+        isSst && state.overlays.mur ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
+        chlAge ? optional(loadGrid(run, chlAge), "chl observed/filled") : null,
+      ]);
+      await mapReady;
+      if (token !== state.token) return;
+      state.current = g;
+      state.age = age;
+      state.mur = mur;
+      state.chlAge = obsAge;
+      draw();
+      root.dataset.dataState = "loaded";
+    } catch (e) {
+      if (token !== state.token) return;
+      root.dataset.dataState = "error";
+      console.error("grid load failed:", e);
+      el.status.textContent = `Couldn't load this layer: ${(e as Error).message}`;
     }
   }
 
@@ -839,7 +834,6 @@ async function show(): Promise<void> {
   setCopernicusCredit(state.layer === "chl" || state.layer === "ssh" || state.currents === "geo");
   root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
   root.dataset.currents = String(currents?.features.length ?? 0);
-  if (state.layer === "none") root.dataset.dataState = "loaded";
 }
 
 /** This run's buoy readings (ADR-029), for the map labels and the tap readout. */
@@ -866,11 +860,6 @@ function currentRun(): Run | null {
 }
 
 function updateLegend(): void {
-  if (state.layer === "none") {
-    el.legend.classList.add("hidden");
-    return;
-  }
-  el.legend.classList.remove("hidden");
   const def = LAYERS[state.layer];
   const s = state.scales[state.layer];
   const ctx = el.legendBar.getContext("2d")!;
@@ -996,7 +985,6 @@ function setRun(i: number): void {
 }
 
 function setChoice(choice: ScaleChoice): void {
-  if (state.layer === "none") return;
   localStorage.setItem(`scale.${state.layer}`, serializeChoice(choice));
   syncScales(currentRun());
   updateLegend();
@@ -1004,7 +992,7 @@ function setChoice(choice: ScaleChoice): void {
 }
 
 function setScale(min: number, max: number): void {
-  if (state.layer === "none" || !(min < max) || (state.scales[state.layer].log && min <= 0)) {
+  if (!(min < max) || (state.scales[state.layer].log && min <= 0)) {
     updateLegend(); // reject: restore the inputs
     return;
   }
@@ -1018,7 +1006,7 @@ el.collapse.addEventListener("click", () => {
 });
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="layer"]')) {
   input.addEventListener("change", () => {
-    state.layer = input.value as LayerKey | "none";
+    state.layer = input.value as LayerKey;
     void show();
   });
 }
@@ -1057,7 +1045,7 @@ el.newer.addEventListener("click", () => setRun(state.runIndex - 1));
 el.min.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.max.addEventListener("change", () => setScale(Number(el.min.value), Number(el.max.value)));
 el.reset.addEventListener("click", () => {
-  if (state.layer !== "none") setChoice({ mode: "fixed", range: LAYERS[state.layer].fixedRange });
+  setChoice({ mode: "fixed", range: LAYERS[state.layer].fixedRange });
 });
 el.fit.addEventListener("click", () => setChoice({ mode: "fit" }));
 
