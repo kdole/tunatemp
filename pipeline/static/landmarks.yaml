@@ -44,7 +44,7 @@ features:
   - {name: Arena Canyon, kind: canyon, lat: 38.966667, lon: -124.116667, rank: 2} # 6472
   - {name: Navarro Canyon, kind: canyon, lat: 39.083333, lon: -124.116667, rank: 3} # 35361
   - {name: Noyo Canyon, kind: canyon, lat: 39.516667, lon: -124.333333, rank: 2} # 6162
-  - {name: Vizcaino Canyon, kind: canyon, lat: 39.583333, lon: -124.466667, rank: 3} # 5950
+  - {name: Vizcaino Canyon, kind: canyon, lat: 39.665, lon: -124.5, rank: 3} # 5950 at 39.583333 -124.466667 = the ridge to its south; moved onto the ETOPO axis
   - {name: Delgada Canyon, kind: canyon, lat: 40.033333, lon: -124.166667, rank: 2} # 6342
   - {name: Spanish Canyon, kind: canyon, lat: 40.1, lon: -124.3, rank: 3} # 34374
   - {name: Mendocino Canyon, kind: canyon, lat: 40.366667, lon: -124.45, rank: 3} # 34248
