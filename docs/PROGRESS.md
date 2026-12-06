@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (depth contours restyled, ADR-032)_
+_Last updated: 2026-12-05 (layer picker relabelled; all-California plan written)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-05 (depth contours restyled, ADR-032)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Layer picker relabelled (2026-12-05), not committed.** "Temp / Chlorophyll / Altimetry" (was Water temp / Chlorophyll / Sea height / Off); Off removed, so a colour layer is always on. Status and tap text still say "Water temp" / "Sea height" (they name the quantity). typecheck, tests, smoke pass; picker fits one line at 800×600.
 - **County lines dropped (2026-12-05).** The base map's `boundary_3` layer (state/county lines, admin 3–6, from zoom 8) drew California's county lines out over the sea (OSM doesn't tag them maritime); removed at load. National borders (`boundary_2`) kept.
 - **Depth contours restyled (2026-12-05, ADR-032), pushed 41a0eda.** Vizcaino Canyon label moved ~9 km N from the gazetteer point (on the ridge between it and Noyo Canyon) onto the ETOPO channel axis (39.665 N 124.5 W); other canyon labels look ok to Krishna. Like Krishna's reference screenshot (a fishing app): 15 levels (50, every 100 fm to 1000, every 250 to 2000), σ 0.5, solid near-black lines (minor from zoom 7); Depths and Isotherms toggles are exclusive. `depth.geojson` rebuilt (255 KB, 69 KB gz). Smoke checks the exclusivity; checked with live data at 400×860 (zoom 6, 7.9, 9.3) on SST and chlorophyll.
 - **Map credits (2026-12-05, ADR-031).** Credits fold into (i) after 5 s or the first tap/pan/zoom (were covering the bottom of the map on phones); NOAA lines dropped (public domain); "Names: Marine Regions / GEBCO"; Copernicus Marine credit shown only while chlorophyll, sea height or altimetry currents are on. Smoke checks the credits on SST and chlorophyll; checked folding at 420×800.
@@ -120,6 +121,7 @@ _Last updated: 2026-12-05 (depth contours restyled, ADR-032)_
 - ~~Display range for SST color scale by season?~~ → Fit by default, Reset to a fixed 48–70 °F (ADR-018).
 - Is NOAA-20 VIIRS chlorophyll on CoastWatch permanently stalled or a temporary outage? (Check again in a week.)
 - Is this personal-only, or a possible product? (affects ADR-003)
+- Expand to all of California? Plan: `docs/plan-california.md` (deferred; main issue is the colour scale fitting the whole region, not speed). Cost check (2026-12-05): an all-CA bbox (~lon −127…−117, lat 32…42) is ~5× the analysis cells (250k vs 50k). Compute is negligible (synthetic 100-scene gradient composite: fronts 0.2 → 0.6 s, isotherms 0.1 → 0.4 s; stack ~200 MB). Warm hourly runs are ~30 s, mostly network. What grows: the one-time cold GOES ERDDAP fill (~78 s now, uncompressed .nc → maybe 4–6 min, near `sst_timeout_s` 420), the phone payload per run (~0.5 MB → ~2 MB in total), R2 storage (fine). Other work per bbox: static MUR mask, land/inland-water GeoJSON, depth contours, landmarks/buoys, `exclude_water` for SoCal harbours, a second home port.
 - ~~Public or private repo?~~ → Public (unlimited free Actions minutes; Pages works without Pro). Everything committed, including docs, is visible.
 
 ## Setup checklist

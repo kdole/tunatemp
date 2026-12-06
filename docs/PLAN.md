@@ -12,7 +12,7 @@ Updated several times a day for ~$0/month. Usable on the boat, including offline
 **Target:** Phases 0–3 usable before the 2027 central-California albacore season (≈ July 2027). Phases 4–5 are nice-to-haves for that season.
 
 ## Non-goals (for now)
-- Coverage of every coast. Start with one region and make the region configurable.
+- Coverage of every coast. Start with one region and make the region configurable. (All of California: deferred plan in `plan-california.md`.)
 - User accounts, payments, sharing. (If this becomes a product, see ADR-003's caveat about GitHub Pages terms.)
 - Reprocessing raw swath data (L1/L2) ourselves. Use NOAA/NASA processed products.
 
