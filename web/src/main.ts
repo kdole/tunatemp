@@ -12,6 +12,8 @@ import {
   formatChl,
   formatCarried,
   formatChlObs,
+  buoyLabelTemp,
+  formatBuoyObs,
   formatCurrent,
   formatLandmark,
   formatLatLon,
@@ -143,6 +145,8 @@ const state = {
   age: null as ValueGrid | null, // its age grid (SST only), for fading
   mur: null as ValueGrid | null, // background under SST
   chlAge: null as ValueGrid | null, // days since each chl cell was last observed (0 = observed)
+  buoys: null as Map<string, Record<string, unknown>> | null, // this run's readings by station ID
+  buoyMaxAgeH: 6,
   token: 0, // guards against out-of-order loads
 };
 
@@ -483,10 +487,10 @@ function addStaticLayers(): void {
       id: "buoy-labels",
       type: "symbol",
       source: "landmarks",
-      minzoom: 8,
+      minzoom: 7,
       filter: isBuoy,
       layout: {
-        "text-field": ["get", "id"],
+        "text-field": ["coalesce", ["get", "label"], ["get", "id"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 10.5,
         "text-anchor": "left",
@@ -524,6 +528,21 @@ function markImages(): Record<string, ImageData> {
   };
 }
 
+let staticMarks: FeatureCollection | null = null;
+
+/** The landmarks source: the static file, with each buoy labelled by its ID and, when this run
+ * has a reading, its water temperature ("46026 63.9°"). */
+function refreshMarks(): void {
+  if (!staticMarks) return;
+  const features = staticMarks.features.map((f) => {
+    const p = f.properties ?? {};
+    if (p.kind !== "buoy") return f;
+    const temp = buoyLabelTemp(state.buoys?.get(String(p.id)) ?? {});
+    return { ...f, properties: { ...p, label: temp ? `${p.id} ${temp}` : String(p.id) } };
+  });
+  (map.getSource("landmarks") as maplibregl.GeoJSONSource | undefined)?.setData({ ...staticMarks, features });
+}
+
 async function loadStatic(): Promise<void> {
   const url = (f: string) => `${import.meta.env.BASE_URL}${f}`;
   const [depth, marks] = await Promise.all([
@@ -532,7 +551,8 @@ async function loadStatic(): Promise<void> {
   ]);
   await mapReady;
   (map.getSource("depth") as maplibregl.GeoJSONSource | undefined)?.setData(depth ?? EMPTY);
-  (map.getSource("landmarks") as maplibregl.GeoJSONSource | undefined)?.setData(marks ?? EMPTY);
+  staticMarks = marks;
+  refreshMarks();
   root.dataset.depth = String(depth?.features.length ?? 0); // for the smoke test
   root.dataset.landmarks = String(marks?.features.length ?? 0);
 }
@@ -725,6 +745,7 @@ async function show(): Promise<void> {
     state.overlays.fronts ? optional(loadVector(run, `fronts_${w}h`), "fronts") : null,
     state.overlays.iso ? optional(loadVector(run, `isotherms_${w}h`), "isotherms") : null,
     state.currents !== "off" ? optional(loadVector(run, CURRENTS_LAYER[state.currents]), "currents") : null,
+    state.overlays.marks ? optional(loadVector(run, "buoys"), "buoys") : null,
   ]);
 
   if (state.layer === "none") {
@@ -763,15 +784,27 @@ async function show(): Promise<void> {
     }
   }
 
-  const [fronts, iso, currents] = await vectors;
+  const [fronts, iso, currents, buoys] = await vectors;
   await mapReady;
   if (token !== state.token) return;
+  setBuoys(run, buoys);
   setVectors("fronts", fronts);
   setVectors("isotherms", iso);
   setVectors("currents", currents);
   root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
   root.dataset.currents = String(currents?.features.length ?? 0);
   if (state.layer === "none") root.dataset.dataState = "loaded";
+}
+
+/** This run's buoy readings (ADR-029), for the map labels and the tap readout. */
+function setBuoys(run: Run, fc: FeatureCollection | null): void {
+  state.buoys = fc
+    ? new Map(fc.features.map((f) => [String(f.properties?.id), (f.properties ?? {}) as Record<string, unknown>]))
+    : null;
+  const age = okVector(run, "buoys")?.max_age_h;
+  state.buoyMaxAgeH = typeof age === "number" ? age : 6;
+  refreshMarks();
+  root.dataset.buoys = String(fc?.features.filter((f) => typeof f.properties?.wtmp_c === "number").length ?? 0);
 }
 
 // --- Panel ---------------------------------------------------------------------------------------
@@ -956,7 +989,7 @@ for (const k of Object.keys(el.overlays) as Overlay[]) {
     state.overlays[k] = el.overlays[k].checked;
     localStorage.setItem(`overlay.${k}`, state.overlays[k] ? "1" : "0");
     if (k === "depth" || k === "marks") showStatic();
-    else void show();
+    if (k !== "depth") void show(); // Landmarks on loads this run's buoy readings
   });
 }
 el.currents.addEventListener("change", () => {
@@ -1024,17 +1057,29 @@ map.on("click", async (ev) => {
   if (mark) {
     const p = document.createElement("div");
     p.className = "mark";
-    p.textContent = formatLandmark(mark.properties ?? {});
+    const text = formatLandmark(mark.properties ?? {});
     const href = mark.properties?.url;
     if (typeof href === "string" && href.startsWith("https://")) {
+      // Buoys: the name links to the NDBC station page.
       const a = document.createElement("a");
       a.href = href;
       a.target = "_blank";
       a.rel = "noopener";
-      a.textContent = "latest readings";
-      p.append(" · ", a);
+      a.textContent = text;
+      p.append(a);
+    } else {
+      p.textContent = text;
     }
     div.append(p);
+    if (mark.properties?.kind === "buoy" && state.buoys) {
+      const obs = state.buoys.get(String(mark.properties.id)) ?? {};
+      for (const text of formatBuoyObs(obs, Date.now(), state.buoyMaxAgeH)) {
+        const l = document.createElement("div");
+        l.className = /^Water/.test(text) ? "" : "dim";
+        l.textContent = text;
+        div.append(l);
+      }
+    }
   }
   if (!Number.isNaN(sst)) {
     const seen = new Date(parseRunLabel(run.t).getTime() - age * 3600_000);

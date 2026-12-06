@@ -8,6 +8,8 @@ import {
   formatChlObs,
   formatTime,
   formatCurrent,
+  buoyLabelTemp,
+  formatBuoyObs,
   formatFathoms,
   formatLandmark,
   formatLatLon,
@@ -107,8 +109,39 @@ describe("landmarks", () => {
     expect(formatLandmark({ name: "Cordell Bank", kind: "bank", depth_m: 62 })).toBe("Cordell Bank, top ~34 fm");
     expect(formatLandmark({ name: "Monterey Canyon", kind: "canyon" })).toBe("Monterey Canyon");
     expect(formatLandmark({ name: "San Francisco", kind: "buoy", id: "46026", owner: "NDBC", depth_m: 53 })).toBe(
-      "Buoy 46026 San Francisco (NDBC), in 29 fm",
+      "Buoy 46026 San Francisco",
     );
     expect(formatLandmark({ name: "The Spot", kind: "spot", note: "Albacore Aug 2025" })).toBe("The Spot. Albacore Aug 2025");
+  });
+});
+
+describe("buoy readings", () => {
+  const now = new Date("2026-12-06T01:00Z").getTime();
+  it("formats each reading in UI units", () => {
+    const lines = formatBuoyObs(
+      {
+        wtmp_c: 17.7,
+        wtmp_t: "2026-12-06T00:00Z",
+        wtmp_change_24h_c: -0.2,
+        wspd_m_s: 6,
+        wdir_deg: 300,
+        gst_m_s: 7,
+        wind_t: "2026-12-06T00:00Z",
+        wvht_m: 2,
+        dpd_s: 13,
+        mwd_deg: 290,
+        wave_t: "2026-12-05T22:50Z",
+      },
+      now,
+    );
+    expect(lines[0]).toBe("Water 63.9 °F, −0.4 °F in 24 h");
+    expect(lines[1]).toBe("Wind 12 kn from WNW, gusts 14");
+    expect(lines[2]).toMatch(/^Waves 6\.6 ft, 13 s from WNW \(.+\)$/); // 70 min older: own time
+    expect(lines[3]).toMatch(/^Readings .+, 1 h ago$/);
+    expect(buoyLabelTemp({ wtmp_c: 17.7 })).toBe("63.9°");
+    expect(buoyLabelTemp({})).toBe("");
+  });
+  it("says when a buoy has nothing recent", () => {
+    expect(formatBuoyObs({}, now)).toEqual(["No readings in the 6 h before this run"]);
   });
 });

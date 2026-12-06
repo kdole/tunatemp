@@ -86,6 +86,17 @@ const vectors = {
   },
   isotherms_24h: { type: "FeatureCollection", properties: { window_h: 24 }, features: [] },
   currents_hfr_25h: currentsFixture(),
+  // Live readings for two of the static file's buoys (ADR-029); 46013 reports no water temp.
+  buoys: {
+    type: "FeatureCollection",
+    properties: { max_age_h: 6 },
+    features: [
+      { type: "Feature", geometry: { type: "Point", coordinates: [-122.838, 37.75] },
+        properties: { id: "46026", name: "San Francisco", owner: "NDBC", wtmp_c: 14.2, wtmp_t: "2026-12-03T13:40Z", wspd_m_s: 6, wdir_deg: 320, wind_t: "2026-12-03T13:40Z" } },
+      { type: "Feature", geometry: { type: "Point", coordinates: [-123.317, 38.235] },
+        properties: { id: "46013", name: "Bodega Bay", owner: "NDBC", wvht_m: 2.8, dpd_s: 16, wave_t: "2026-12-03T13:40Z" } },
+    ],
+  },
 };
 // HF radar arrows on a 0.06° grid over the whole bbox, flowing SSE at 0.3 m/s, with the
 // pipeline's thinning levels (currents.thin_level).
@@ -129,6 +140,7 @@ const manifest = {
           data_time: "2026-12-03T09:00:00Z", features: vectors.currents_hfr_25h.features.length,
         },
         currents_hfr_1h: { status: "missing", group: "currents", error: "fixture: no latest hour" },
+        buoys: { status: "ok", geojson: `${prefix}buoys.geojson`, features: 2, reporting: 2, max_age_h: 6, data_time: "2026-12-03T13:40Z" },
         chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
         chl_obs_age_d: layerEntry("chl_obs_age_d", { data_date: "2026-12-01", filled_frac: 0.3, lookback_days: 7 }),
         ssh_anom: layerEntry("ssh_anom", { data_date: "2026-12-03", range: [-0.03, 0.09], sla_regional_mean_m: 0.22 }),
@@ -228,6 +240,14 @@ try {
     else if (!(Number(counts.landmarks) > 10) || !(Number(counts.depth) > 3))
       problems.push(`landmarks ${counts.landmarks}, depth levels ${counts.depth}`);
     else console.log(`landmarks: ${counts.landmarks}; depth levels: ${counts.depth}`);
+    // This run's buoy readings (ADR-029): buoys with a water temperature.
+    const withTemp = await page
+      .waitForFunction(() => document.documentElement.dataset.buoys, null, { timeout: TIMEOUT_MS })
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+    if (withTemp == null) problems.push("buoy readings never loaded");
+    else if (!opts.live && withTemp !== "1") problems.push(`expected 1 buoy with a water temp, got ${withTemp}`);
+    else console.log(`buoys with a water temp: ${withTemp}`);
   }
 
   // Tap the middle of the map (inside the region) → a popup with a °F reading.

@@ -77,6 +77,12 @@ display:
   # 2026-12-04: 2nd–98th pct −12…+16 cm.
   ssh_range_cm: [-15, 15]
 
+# Live buoy readings (ADR-029): newest valid water temp / wind / waves per NDBC station, from
+# its 5-day file. Readings older than this before the run are left out (NDBC rows arrive
+# ~20–50 min after their time; a quiet sensor can lag hours).
+buoys:
+  max_age_h: 6
+
 # Static map layers built once by notebooks/build_landmarks.py (ADR-028), not by the hourly run.
 landmarks:
   depth_fm: [50, 100, 200, 500, 1000, 1500, 2000] # contour levels (fathoms)
@@ -96,7 +102,7 @@ run:
   # is at most this many hours older (ADR-024). The app shows each layer's own data date/time.
   # Daily products can be a few days old; hourly currents go stale fast. SST is never reused
   # (its scenes are cached instead, cache.py).
-  carry_forward_h: {mur: 72, chl: 72, ssh: 72, currents: 6}
+  carry_forward_h: {mur: 72, chl: 72, ssh: 72, currents: 6, buoys: 3}
 
 sources:
   # GOES-18 fallback when CoastWatch fails: PO.DAAC hourly files are ~46 MB each, so download at

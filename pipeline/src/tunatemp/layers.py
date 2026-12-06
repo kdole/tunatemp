@@ -571,6 +571,77 @@ def altimetry(ctx: Context) -> list[Layer | Vector]:
     ]
 
 
+def buoy_obs(ctx: Context) -> list[Vector]:
+    """Newest water temperature, wind and waves at each moored NDBC station in the region (the
+    yellow dots of the landmarks layer, ADR-028/029) as `buoys` GeoJSON points. A station with no
+    5-day file (404: not reporting) or no reading in the last `buoys.max_age_h` is listed without
+    readings. Raises only if the station list or every station's download failed."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
+
+    from tunatemp import buoys as bu
+    from tunatemp.landmarks import ndbc_buoys
+
+    raw = ctx.cfg.raw.get("buoys", {})
+    max_age_h = float(raw.get("max_age_h", bu.MAX_AGE_H))
+    m = float(ctx.cfg.raw.get("landmarks", {}).get("margin_deg", 0.0))
+    b = ctx.cfg.bbox
+    headers = {"User-Agent": "tunatemp"}
+    with httpx.Client(timeout=20, headers=headers, follow_redirects=True) as client:
+        r = client.get(bu.STATIONS)
+        r.raise_for_status()
+        stations = ndbc_buoys(r.text, [b.lon_min - m, b.lat_min - m, b.lon_max + m, b.lat_max + m])
+        if not stations:
+            raise RuntimeError("no NDBC buoys in the region")
+
+        def get(st: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
+            try:
+                resp = client.get(bu.FIVE_DAY.format(id=st["id"]))
+                if resp.status_code == 404:
+                    return st, {}, None  # not reporting
+                resp.raise_for_status()
+                return st, bu.latest(bu.parse_5day(resp.text), ctx.at, max_age_h), None
+            except Exception as e:  # noqa: BLE001 — one station must not sink the others
+                return st, None, f"{st['id']}: {describe_error(e, 200)}"
+
+        with ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(get, stations))
+
+    errors = [e for _, _, e in results if e]
+    if len(errors) == len(results):
+        raise RuntimeError("every buoy download failed: " + " | ".join(errors[:3]))
+    feats = []
+    for st, obs, _ in results:
+        props = {"id": st["id"], "name": st["name"], "owner": st["owner"], **(obs or {})}
+        feats.append(
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [st["lon"], st["lat"]]},
+                "properties": props,
+            }
+        )
+    with_obs = [f["properties"] for f in feats if bu.newest_time(f["properties"])]
+    newest = max((bu.newest_time(p) for p in with_obs), default=None)
+    meta: dict[str, Any] = {
+        "sources": ["ndbc_5day2"],
+        "server": "https://www.ndbc.noaa.gov",
+        "features": len(feats),
+        "reporting": len(with_obs),
+        "max_age_h": max_age_h,
+    }
+    if newest:
+        meta["data_time"] = newest
+    if errors:
+        meta["station_errors"] = errors
+    log(
+        f"buoys: {len(with_obs)}/{len(feats)} reporting, newest {newest}"
+        + (f"; failed {len(errors)}: {'; '.join(errors)}" if errors else "")
+    )
+    fc = {"type": "FeatureCollection", "properties": meta, "features": feats}
+    return [Vector("buoys", fc, meta)]
+
+
 # Layers each group publishes, so a failed group can mark every one of them missing in the
 # manifest (the app looks layers up by name, not by group).
 def _sst_names(cfg: Config) -> list[str]:
@@ -592,6 +663,7 @@ chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_obs_age_d"]  # type
 mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
 altimetry.layer_names = lambda cfg: ["ssh_anom", "ssh_currents"]  # type: ignore[attr-defined]
 hf_radar_currents.layer_names = lambda cfg: ["currents_hfr_1h", "currents_hfr_25h"]  # type: ignore[attr-defined]
+buoy_obs.layer_names = lambda cfg: ["buoys"]  # type: ignore[attr-defined]
 
 # name → (function, is an SST layer group). A run publishes only if an SST group succeeded.
 GROUPS = {
@@ -600,4 +672,5 @@ GROUPS = {
     "mur": (mur_background, False),
     "currents": (hf_radar_currents, False),
     "ssh": (altimetry, False),
+    "buoys": (buoy_obs, False),
 }

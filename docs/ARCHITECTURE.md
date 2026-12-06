@@ -32,6 +32,8 @@ tunatemp/
 │   │   ├── layers.py          one function per layer group (sst, chl, …) → display-grid layers
 │   │   ├── composite.py       best-recent-clear compositing + pixel age
 │   │   ├── fronts.py          gradient / edge detection, contours
+│   │   ├── buoys.py           NDBC 5-day files → newest water temp / wind / waves per buoy (ADR-029)
+│   │   ├── landmarks.py       depth contours, peak snapping, NDBC station list (ADR-028, build-time)
 │   │   ├── valuegrid.py       value grids (int16 + header) encode/decode
 │   │   ├── render.py          vectors → GeoJSON (Phase 3)
 │   │   ├── publish.py         R2 upload (boto3 S3 API), manifest write

@@ -174,14 +174,75 @@ export interface LandmarkProps {
 }
 
 /** One-line description of a landmark (ADR-028): "Cordell Bank, top ~34 fm",
- * "Buoy 46026 San Francisco (NDBC), in 29 fm", "Monterey Canyon". Depths are from ETOPO 2022
+ * "Buoy 46026 San Francisco" (the tap readout links it to the station page), "Monterey Canyon". Depths are from ETOPO 2022
  * (~450 m cells), so a bank's real top can be shallower: hence the "~". */
 export function formatLandmark(p: LandmarkProps): string {
   const d = typeof p.depth_m === "number" ? p.depth_m : null;
-  if (p.kind === "buoy") {
-    const who = p.owner ? ` (${p.owner})` : "";
-    return `Buoy ${p.id ?? ""} ${p.name ?? ""}${who}${d != null ? `, in ${formatFathoms(d)}` : ""}`.replace(/ {2,}/g, " ");
-  }
+  if (p.kind === "buoy") return `Buoy ${p.id ?? ""} ${p.name ?? ""}`.replace(/ {2,}/g, " ").trim();
   const top = d != null ? `, top ~${formatFathoms(d)}` : "";
   return `${p.name ?? "?"}${top}${p.note ? `. ${p.note}` : ""}`;
+}
+
+const FT_PER_M = 3.28084;
+const compass = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+
+export interface BuoyObs {
+  wtmp_c?: number;
+  wtmp_t?: string;
+  wtmp_change_24h_c?: number;
+  wspd_m_s?: number;
+  wdir_deg?: number;
+  gst_m_s?: number;
+  wind_t?: string;
+  wvht_m?: number;
+  dpd_s?: number;
+  mwd_deg?: number;
+  wave_t?: string;
+  atmp_c?: number;
+  atmp_t?: string;
+}
+
+/** Water temp for a buoy's map label: "64.0°", or "" without one. */
+export function buoyLabelTemp(p: BuoyObs): string {
+  return typeof p.wtmp_c === "number" ? `${cToF(p.wtmp_c).toFixed(1)}°` : "";
+}
+
+/**
+ * Live buoy readings for the tap readout (ADR-029), one line each:
+ *   "Water 64.0 °F, +0.4 °F in 24 h"
+ *   "Wind 12 kn from NW, gusts 14"
+ *   "Waves 6.6 ft, 13 s from WNW"
+ *   "Air 60.1 °F"
+ *   "Readings 4:00 PM, 1 h ago"
+ * A reading an hour or more older than the newest gets its own "(2:10 PM)". Directions are where
+ * the wind and waves come *from*, as reported. `maxAgeH`: for the "no readings" line.
+ */
+export function formatBuoyObs(p: BuoyObs, now: number, maxAgeH = 6): string[] {
+  const times = [p.wtmp_t, p.wind_t, p.wave_t, p.atmp_t].filter((t): t is string => !!t).map((t) => new Date(t).getTime());
+  if (!times.length) return [`No readings in the ${maxAgeH} h before this run`];
+  const newest = Math.max(...times);
+  const when = (t?: string) => {
+    if (!t) return "";
+    const ms = new Date(t).getTime();
+    return newest - ms >= 3600_000 ? ` (${formatTime(new Date(ms), false)})` : "";
+  };
+  const lines: string[] = [];
+  if (typeof p.wtmp_c === "number") {
+    const d = p.wtmp_change_24h_c;
+    const change = typeof d === "number" ? `, ${d * 1.8 >= 0.05 ? "+" : d * 1.8 <= -0.05 ? "−" : "±"}${Math.abs(d * 1.8).toFixed(1)} °F in 24 h` : "";
+    lines.push(`Water ${cToF(p.wtmp_c).toFixed(1)} °F${change}${when(p.wtmp_t)}`);
+  }
+  if (typeof p.wspd_m_s === "number") {
+    const from = typeof p.wdir_deg === "number" ? ` from ${compass(p.wdir_deg)}` : "";
+    const gust = typeof p.gst_m_s === "number" ? `, gusts ${Math.round(p.gst_m_s * KNOTS_PER_M_S)}` : "";
+    lines.push(`Wind ${Math.round(p.wspd_m_s * KNOTS_PER_M_S)} kn${from}${gust}${when(p.wind_t)}`);
+  }
+  if (typeof p.wvht_m === "number") {
+    const per = typeof p.dpd_s === "number" ? `, ${Math.round(p.dpd_s)} s` : "";
+    const from = typeof p.mwd_deg === "number" ? ` from ${compass(p.mwd_deg)}` : "";
+    lines.push(`Waves ${(p.wvht_m * FT_PER_M).toFixed(1)} ft${per}${from}${when(p.wave_t)}`);
+  }
+  if (typeof p.atmp_c === "number") lines.push(`Air ${cToF(p.atmp_c).toFixed(1)} °F${when(p.atmp_t)}`);
+  lines.push(`Readings ${formatTime(new Date(newest), false)}, ${formatAgo(now - newest)}`);
+  return lines;
 }
