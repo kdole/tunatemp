@@ -25,6 +25,7 @@ MUR_DATASET = "jplMURSST41"
 CHL_DATASET = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D"  # ADR-012
 CHL_FLAG_INTERPOLATED = 2
 SSH_DATASET = "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D"  # ADR-021
+SSH_RES_DEG = 0.125
 HFR_DATASET = "ucsdHfrW6"  # IOOS HFRNet US West Coast hourly totals, 6 km
 
 if TYPE_CHECKING:
@@ -510,21 +511,29 @@ def altimetry(ctx: Context) -> list[Layer | Vector]:
     `ssh_anom`: sea-level anomaly minus its mean over the region (m), so eddies and meanders
     show as highs and lows around zero rather than a seasonal offset over everything.
     `ssh_currents`: absolute geostrophic currents (`ugos`, `vgos`) as arrow points, like the
-    HF radar layers. Altimetry has no data within ~10–20 km of the coast."""
+    HF radar layers.
+
+    The request reaches one source cell past the bbox, so the display grid's edge rows sit between
+    source cells and interpolate (centres are 0.125° apart; a bbox edge can be up to a cell from the
+    nearest centre). The anomaly is interpolated from every cell CMEMS has, including coastal cells
+    whose centre falls on land in MUR's mask (the L4 map has values there): masking those first
+    left blocky gaps of up to ~12 km along the shore. The display sea mask is applied afterwards.
+    The regional mean and the arrows use open-sea cells inside the bbox only."""
     copernicusmarine = _cmems()
 
     from tunatemp import currents as cu
 
     b = ctx.cfg.bbox
+    pad = SSH_RES_DEG
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         ds = copernicusmarine.open_dataset(
             dataset_id=SSH_DATASET,
             variables=["sla", "ugos", "vgos"],
-            minimum_longitude=b.lon_min,
-            maximum_longitude=b.lon_max,
-            minimum_latitude=b.lat_min,
-            maximum_latitude=b.lat_max,
+            minimum_longitude=b.lon_min - pad,
+            maximum_longitude=b.lon_max + pad,
+            minimum_latitude=b.lat_min - pad,
+            maximum_latitude=b.lat_max + pad,
             start_datetime=(ctx.at - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S"),
             end_datetime=ctx.at.strftime("%Y-%m-%dT%H:%M:%S"),
         )
@@ -538,11 +547,15 @@ def altimetry(ctx: Context) -> list[Layer | Vector]:
     except Exception as e:  # noqa: BLE001
         log(f"ssh: open-sea mask unavailable ({e}); using all cells", "warning")
         sea = np.ones((lat.size, lon.size), bool)
-    sla = day.sla.where(sea)
-    if not np.isfinite(sla.values).any():
+    inside = ((lat >= b.lat_min) & (lat <= b.lat_max))[:, None] & (
+        (lon >= b.lon_min) & (lon <= b.lon_max)
+    )[None, :]
+    sea = sea & inside
+    sla_sea = np.where(sea, day.sla.values, np.nan)
+    if not np.isfinite(sla_sea).any():
         raise RuntimeError("CMEMS sea level has no valid cell over the region")
-    mean = float(np.nanmean(sla.values))
-    anom_d = regrid(sla - mean, ctx.grid.lon, ctx.grid.lat, "linear")
+    mean = float(np.nanmean(sla_sea))
+    anom_d = regrid(day.sla - mean, ctx.grid.lon, ctx.grid.lat, "linear")
     if ctx.sea is not None:
         anom_d = np.where(ctx.sea, anom_d, np.nan)
 
