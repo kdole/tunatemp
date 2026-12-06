@@ -331,9 +331,15 @@ try {
     .catch(() => null);
   if (!arrows) problems.push("current arrows never loaded");
   else {
-    await page.waitForTimeout(300); // let the symbol layer render before querying it
-    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
-    const r = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+    // The tap queries rendered arrows, which can take a few seconds to draw with CI's software
+    // GL (a fixed 300 ms wait failed every CI run from 41a0eda on): tap again until it reads one.
+    let r = null;
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(500);
+      await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+      r = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+      if (opts.live || /Current /.test(r ?? "")) break;
+    }
     if (!opts.live && !/Current 0\.6 kn toward SSE/.test(r ?? "")) problems.push(`no current in readout: ${r}`);
     else console.log(`current arrows: ${arrows}; tap readout: ${r}`);
     if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-currents.png") });
