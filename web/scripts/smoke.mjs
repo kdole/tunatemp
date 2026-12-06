@@ -248,6 +248,13 @@ try {
     if (withTemp == null) problems.push("buoy readings never loaded");
     else if (!opts.live && withTemp !== "1") problems.push(`expected 1 buoy with a water temp, got ${withTemp}`);
     else console.log(`buoys with a water temp: ${withTemp}`);
+    // Depths and isotherms are both dark lines: switching one on switches the other off.
+    await page.locator("#ov-iso").check();
+    const depthAfterIso = await page.locator("#ov-depth").isChecked();
+    await page.locator("#ov-depth").check();
+    const isoAfterDepth = await page.locator("#ov-iso").isChecked();
+    if (depthAfterIso || isoAfterDepth) problems.push("depths and isotherms were on together");
+    else console.log("depths/isotherms: exclusive");
   }
 
   // Tap the middle of the map (inside the region) → a popup with a °F reading.

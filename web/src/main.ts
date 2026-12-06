@@ -178,8 +178,10 @@ syncScales(null);
 for (const k of Object.keys(state.overlays) as Overlay[]) {
   const saved = localStorage.getItem(`overlay.${k}`);
   if (saved != null) state.overlays[k] = saved === "1";
-  el.overlays[k].checked = state.overlays[k];
 }
+// Saved from before depths and isotherms became exclusive: isotherms (off by default) were chosen.
+if (state.overlays.iso) state.overlays.depth = false;
+for (const k of Object.keys(state.overlays) as Overlay[]) el.overlays[k].checked = state.overlays[k];
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="window"]')) {
   input.checked = Number(input.value) === state.window;
 }
@@ -418,6 +420,7 @@ const DEPTH_LAYERS = ["depth-minor", "depth-major", "depth-labels"];
 const MARK_LAYERS = ["buoys", "buoy-labels", "landmarks"];
 const MARK_TAP_LAYERS = ["buoys", "landmarks"];
 const SEAFLOOR_INK = "#1b3a5c";
+const DEPTH_INK = "#121c24";
 
 /**
  * Depth contours (fathoms) just above the colour layers, under isotherms and fronts; landmarks and
@@ -436,14 +439,15 @@ function addStaticLayers(): void {
     id,
     type: "line",
     source: "depth",
-    minzoom: major ? 0 : 8,
+    minzoom: major ? 0 : 7,
     filter: major ? ["get", "major"] : ["!", ["get", "major"]],
     layout: { "line-join": "round" },
+    // Solid near-black lines, as on fishing charts: they read over every colour scale. Isotherms
+    // are switched off while depths are on (and vice versa), so the two can't be confused.
     paint: {
-      "line-color": SEAFLOOR_INK,
-      "line-opacity": major ? 0.55 : 0.4,
-      "line-width": major ? 0.9 : 0.6,
-      "line-dasharray": [4, 2],
+      "line-color": DEPTH_INK,
+      "line-opacity": major ? 0.85 : 0.65,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 6, major ? 0.8 : 0.5, 10, major ? 1.4 : 1],
     },
   });
   map.addLayer(line("depth-minor", false), below);
@@ -499,7 +503,7 @@ function addStaticLayers(): void {
         "text-font": ["Noto Sans Regular"],
         "text-size": 10,
       },
-      paint: { "text-color": SEAFLOOR_INK, "text-halo-color": "#ffffff", "text-halo-width": 1.3 },
+      paint: { "text-color": DEPTH_INK, "text-halo-color": "#ffffff", "text-halo-width": 1.3 },
     },
     "buoys",
   );
@@ -1023,12 +1027,20 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name="win
     void show();
   });
 }
+function setOverlay(k: Overlay, on: boolean): void {
+  state.overlays[k] = on;
+  el.overlays[k].checked = on;
+  localStorage.setItem(`overlay.${k}`, on ? "1" : "0");
+}
 for (const k of Object.keys(el.overlays) as Overlay[]) {
   el.overlays[k].addEventListener("change", () => {
-    state.overlays[k] = el.overlays[k].checked;
-    localStorage.setItem(`overlay.${k}`, state.overlays[k] ? "1" : "0");
-    if (k === "depth" || k === "marks") showStatic();
-    if (k !== "depth") void show(); // Landmarks on loads this run's buoy readings
+    setOverlay(k, el.overlays[k].checked);
+    // Depth contours and isotherms are both dark lines: one at a time.
+    const other = k === "depth" ? "iso" : k === "iso" ? "depth" : null;
+    const switchOff = other && state.overlays[k] && state.overlays[other] ? other : null;
+    if (switchOff) setOverlay(switchOff, false);
+    if (k === "depth" || k === "marks" || switchOff === "depth") showStatic();
+    if (k !== "depth" || switchOff === "iso") void show(); // Landmarks on loads this run's buoy readings
   });
 }
 el.currents.addEventListener("change", () => {

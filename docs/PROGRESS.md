@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (map credits, ADR-031)_
+_Last updated: 2026-12-05 (depth contours restyled, ADR-032)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-05 (map credits, ADR-031)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Depth contours restyled (2026-12-05, ADR-032), not yet committed/deployed.** Like Krishna's reference screenshot (a fishing app): 15 levels (50, every 100 fm to 1000, every 250 to 2000), σ 0.5, solid near-black lines (minor from zoom 7); Depths and Isotherms toggles are exclusive. `depth.geojson` rebuilt (255 KB, 69 KB gz). Smoke checks the exclusivity; checked with live data at 400×860 (zoom 6, 7.9, 9.3) on SST and chlorophyll.
 - **Map credits (2026-12-05, ADR-031).** Credits fold into (i) after 5 s or the first tap/pan/zoom (were covering the bottom of the map on phones); NOAA lines dropped (public domain); "Names: Marine Regions / GEBCO"; Copernicus Marine credit shown only while chlorophyll, sea height or altimetry currents are on. Smoke checks the credits on SST and chlorophyll; checked folding at 420×800.
 - **Measure tool (2026-12-05, ADR-030). Deployed 2026-12-05 (4a8d2ac): CI + Pages ok, bundle on tunatemp.com has it.** Ruler button (top right) → two taps give "107 NM · 270° T", "Pillar Point → Cordell Bank", "Back 090° T"; course from the eastern end to the western end whatever the tap order; rhumb line (= the straight line drawn on the map), true course; ends draggable; snaps to the port, landmarks and buoys within 8 px; Esc or the button ends it. `web/src/lib/measure.ts` (+5 tests, web 38); smoke measures a horizontal line (270°/090°). Checked at 800×600 and 420×800 with live data (attribution collapses while measuring so it doesn't cover the card).
   - Open: magnetic course (needs WMM or a fixed variation), multi-leg routes, run time at a cruising speed — if wanted.

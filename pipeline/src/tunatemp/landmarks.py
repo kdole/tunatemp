@@ -39,7 +39,7 @@ def depth_contours(
     levels_fm: list[float],
     major_fm: set[float] | frozenset[float] = frozenset(),
     min_length_km: float = 3.0,
-    smooth_cells: float = 1.0,
+    smooth_cells: float = 0.5,
 ) -> list[dict[str, Any]]:
     """Depth contours, one MultiLineString feature per level (fathoms).
 
