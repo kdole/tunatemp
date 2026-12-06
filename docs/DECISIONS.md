@@ -238,3 +238,15 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 **Alternatives:** `realtime2/<id>.txt` (45 days, ~650 KB each: 10× the download for the same newest values); NDBC's `latest_obs.txt` (above); fetching in the browser (NDBC sends no CORS headers, and the run's readings belong with the run).
 **Consequences:** 12 small requests to ndbc.noaa.gov per run (~0.5 s). Older runs show their own readings, like every other layer. `--at` archive runs older than 5 days get no readings (the files cover 5 days). Readings are as NDBC publishes them (no QC of our own).
 
+
+## ADR-030 — Measure tool: rhumb-line distance (NM) and true course, port end → western end
+**2026-12-05 · Accepted**
+**Context:** Krishna wanted to measure from port to a prospective break or other destination: distance in NM and the heading to steer.
+**Decision:**
+- A ruler button under the map controls (top right) switches taps from reading values to measuring. Two taps set the ends; a third starts over; the ends are draggable markers; the button again (or Esc) turns it off. A dashed magenta line with a white casing is drawn over everything.
+- The result card (bottom centre) reads "23.4 NM · 251° T", "Pillar Point → Cordell Bank", "Back 071° T". The course always runs from the **eastern end to the western end**, whichever was tapped first: on this coast the port is east of the fishing.
+- **Rhumb line** (constant course), not great circle: it's the heading you hold, and a straight line on the Web-Mercator map *is* a rhumb line, so the drawn line and the numbers agree. Over < 250 NM here it's < 0.1 % longer than the great circle. Earth mean radius 6,371,008.8 m; 1 NM = 1852 m (`web/src/lib/measure.ts`, tested).
+- **True** course (°T). No magnetic: variation here is ~13° E and changes over the years; a correct figure needs the WMM model.
+- Taps within 8 px (`MEASURE_SNAP_PX`; tap-to-read uses 14) of the home port or a visible landmark/buoy snap to it and use its name (also after a drag ends). The port's popup is detached while measuring so a tap on it measures instead.
+**Alternatives:** Great-circle distance/initial bearing (the drawn straight line wouldn't match); course from first tap to second (easy to get backwards; the west-end rule makes the order irrelevant); a multi-leg route (later, if wanted).
+**Consequences:** Measuring hides the tap readout until turned off. No magnetic course yet; adding it means bundling a WMM declination (or a fixed per-region variation from config). Possible next steps: multi-leg routes, run time at a cruising speed.

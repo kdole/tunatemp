@@ -27,6 +27,7 @@ import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
 import { effectiveRange, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
+import { formatCourse, formatNm, outbound, rhumb, type LonLat } from "./lib/measure";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -232,14 +233,15 @@ function popupText(text: string): HTMLElement {
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
+const portPopup = new maplibregl.Popup().setDOMContent(popupText(home_port.name));
+const portMarker = new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 }).setLngLat([home_port.lon, home_port.lat]).setPopup(portPopup);
+
 map.on("load", () => {
-  new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 })
-    .setLngLat([home_port.lon, home_port.lat])
-    .setPopup(new maplibregl.Popup().setDOMContent(popupText(home_port.name)))
-    .addTo(map);
+  portMarker.addTo(map);
   addLandLayers();
   addVectorLayers();
   addStaticLayers();
+  addMeasureLayer();
   if (root.dataset.mapState !== "error") root.dataset.mapState = "loaded";
 });
 
@@ -1007,6 +1009,162 @@ el.reset.addEventListener("click", () => {
 });
 el.fit.addEventListener("click", () => setChoice({ mode: "fit" }));
 
+// --- Measure (ADR-030) -------------------------------------------------------------------------------
+// The ruler button switches taps from reading values to measuring: two taps (or drags of the ends)
+// give the distance in NM and the true course from the eastern end (port) to the western end.
+// Taps near the port or a landmark snap to it and use its name.
+
+interface MeasurePoint extends LonLat {
+  name?: string;
+}
+
+const measure = {
+  on: false,
+  pts: [] as MeasurePoint[],
+  markers: [] as maplibregl.Marker[],
+  box: document.createElement("div"),
+  button: document.createElement("button"),
+};
+
+function addMeasureLayer(): void {
+  map.addSource("measure", { type: "geojson", data: EMPTY });
+  // On top of everything, so the line stays visible over land and labels.
+  map.addLayer({ id: "measure-casing", type: "line", source: "measure", paint: { "line-color": "#ffffff", "line-width": 5, "line-opacity": 0.85 } });
+  map.addLayer({ id: "measure-line", type: "line", source: "measure", paint: { "line-color": "#c2185b", "line-width": 2.5, "line-dasharray": [3, 1.5] } });
+}
+
+// Smaller than the tap-to-read tolerance: a tap meant for open water next to a bank shouldn't jump.
+const MEASURE_SNAP_PX = 8;
+
+/** The port or a visible landmark within MEASURE_SNAP_PX of `point`, else the tapped position. */
+function snap(lngLat: maplibregl.LngLat, point: maplibregl.Point): MeasurePoint {
+  if (map.project([home_port.lon, home_port.lat]).dist(point) <= MEASURE_SNAP_PX)
+    return { lon: home_port.lon, lat: home_port.lat, name: home_port.name };
+  const { x, y } = point;
+  const layers = state.overlays.marks ? MARK_TAP_LAYERS.filter((id) => map.getLayer(id)) : [];
+  const box: [[number, number], [number, number]] = [
+    [x - MEASURE_SNAP_PX, y - MEASURE_SNAP_PX],
+    [x + MEASURE_SNAP_PX, y + MEASURE_SNAP_PX],
+  ];
+  const f = nearest(layers.length ? map.queryRenderedFeatures(box, { layers }) : [], point);
+  if (f?.geometry.type === "Point") {
+    const [lon, lat] = f.geometry.coordinates as [number, number];
+    const p = f.properties ?? {};
+    const name = p.kind === "buoy" ? `Buoy ${p.id}` : (p.name as string | undefined);
+    return { lon, lat, name };
+  }
+  return { lon: lngLat.lng, lat: lngLat.lat };
+}
+
+function measureTap(ev: maplibregl.MapMouseEvent): void {
+  if (measure.pts.length >= 2) measure.pts = []; // a third tap starts over
+  measure.pts.push(snap(ev.lngLat, ev.point));
+  drawMeasure();
+}
+
+function drawMeasure(): void {
+  const { pts } = measure;
+  while (measure.markers.length > pts.length) measure.markers.pop()!.remove();
+  pts.forEach((p, i) => {
+    let m = measure.markers[i];
+    if (!m) {
+      const dot = document.createElement("div");
+      dot.className = "measure-end";
+      m = new maplibregl.Marker({ element: dot, draggable: true });
+      m.on("drag", () => {
+        const { lng, lat } = m.getLngLat();
+        measure.pts[i] = { lon: lng, lat };
+        drawMeasure();
+      });
+      m.on("dragend", () => {
+        const ll = m.getLngLat();
+        measure.pts[i] = snap(ll, map.project(ll));
+        drawMeasure();
+      });
+      measure.markers[i] = m.setLngLat([p.lon, p.lat]).addTo(map);
+    }
+    m.setLngLat([p.lon, p.lat]);
+  });
+  const src = map.getSource<maplibregl.GeoJSONSource>("measure");
+  src?.setData(
+    pts.length === 2
+      ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts.map((p) => [p.lon, p.lat]) } }
+      : EMPTY,
+  );
+
+  const box = measure.box;
+  box.replaceChildren();
+  const line = (text: string, cls = "") => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.textContent = text;
+    box.append(d);
+  };
+  if (pts.length < 2) {
+    line(pts.length ? "Now tap the destination." : "Tap the start (e.g. the port), then the destination.", "dim");
+    root.dataset.measure = "";
+    return;
+  }
+  const [from, to] = outbound(pts[0], pts[1]);
+  const { nm, course } = rhumb(from, to);
+  const result = `${formatNm(nm)} · ${formatCourse(course)} T`;
+  line(result, "big");
+  const name = (p: MeasurePoint) => p.name ?? formatLatLon(p.lat, p.lon);
+  line(`${name(from)} → ${name(to)}`);
+  line(`Back ${formatCourse((course + 180) % 360)} T · drag the ends to adjust`, "dim");
+  root.dataset.measure = result;
+}
+
+function setMeasuring(on: boolean): void {
+  measure.on = on;
+  measure.pts = [];
+  drawMeasure();
+  measure.box.hidden = !on;
+  measure.button.classList.toggle("on", on);
+  measure.button.setAttribute("aria-pressed", String(on));
+  map.getCanvas().style.cursor = on ? "crosshair" : "";
+  // The port's popup would open on a tap meant to measure from it.
+  portMarker.setPopup(on ? null : portPopup);
+  if (on) {
+    closePopup();
+    // The compact attribution starts open on small screens and would cover the result card.
+    document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+  }
+}
+
+{
+  const b = measure.button;
+  b.type = "button";
+  b.id = "measure-btn";
+  b.title = "Measure distance and course";
+  b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-pressed", "false");
+  b.innerHTML =
+    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7 11.5l2 2M10 8.5l2 2M13 5.5l2 2M5.5 14l1.5 1.5" stroke-linecap="round"/></g></svg>';
+  b.addEventListener("click", () => setMeasuring(!measure.on));
+  map.addControl(
+    {
+      onAdd: () => {
+        const div = document.createElement("div");
+        div.className = "maplibregl-ctrl maplibregl-ctrl-group";
+        div.append(b);
+        return div;
+      },
+      onRemove: () => {},
+    },
+    "top-right",
+  );
+  const box = measure.box;
+  box.id = "measure";
+  box.className = "measure";
+  box.hidden = true;
+  box.setAttribute("aria-live", "polite");
+  document.body.append(box);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && measure.on) setMeasuring(false);
+  });
+}
+
 // --- Tap to read -----------------------------------------------------------------------------------
 
 let popup: maplibregl.Popup | null = null;
@@ -1018,6 +1176,7 @@ function closePopup(): void {
 const TAP_TOLERANCE_PX = 14;
 
 map.on("click", async (ev) => {
+  if (measure.on) return measureTap(ev);
   const run = currentRun();
   if (!run) return;
   const { lng, lat } = ev.lngLat;

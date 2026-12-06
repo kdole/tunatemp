@@ -296,6 +296,26 @@ try {
     else console.log(`land tap readout: ${r}`);
   }
 
+  // Measure (ADR-030): two taps give distance and course from the eastern end to the western end;
+  // the button again turns it off and taps read values again.
+  {
+    await page.locator("#measure-btn").click();
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
+    await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
+    const m = await page.evaluate(() => document.documentElement.dataset.measure);
+    const card = await page.locator("#measure").textContent();
+    // Due west along the screen: course ~270 T (Mercator: a horizontal line is a rhumb line).
+    if (!/^\d+(\.\d)? NM · 2(69|70|71)° T$/.test(m ?? "") || !/Back 09[01]° T/.test(card ?? ""))
+      problems.push(`measure read: ${m} / ${card}`);
+    else console.log(`measure: ${card}`);
+    if (opts.screenshot) {
+      await page.waitForTimeout(500); // the line's GeoJSON is parsed in a worker
+      await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-measure.png") });
+    }
+    await page.locator("#measure-btn").click();
+    if (await page.locator("#measure").isVisible()) problems.push("measure card still shown after turning it off");
+  }
+
   // HF radar currents (25 h mean): arrows load, a tap reads the current in knots.
   await page.selectOption("#currents", "25h");
   const arrows = await page
