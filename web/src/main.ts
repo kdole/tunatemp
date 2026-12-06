@@ -257,6 +257,9 @@ const portMarker = new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 }).setLn
 
 map.on("load", () => {
   portMarker.addTo(map);
+  // The base map's state/county lines (admin levels 3–6, from zoom 8): California's county lines
+  // run out to sea untagged as maritime, so they crossed our data. Not needed for fishing.
+  if (map.getLayer("boundary_3")) map.removeLayer("boundary_3");
   addLandLayers();
   addVectorLayers();
   addStaticLayers();
