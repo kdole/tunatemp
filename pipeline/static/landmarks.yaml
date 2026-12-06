@@ -16,7 +16,6 @@ features:
   - {name: Cordell Bank, kind: bank, lat: 38.0, lon: -123.416667, rank: 1} # 34634
   - {name: Rittenburg Bank, kind: bank, lat: 37.883333, lon: -123.333333, rank: 1} # 35156
   - {name: Fanny Shoal, kind: shoal, lat: 37.7777, lon: -123.1719, rank: 2, snap_km: 2} # USGS GNIS
-  - {name: Farallon Escarpment, kind: escarpment, lat: 37.7, lon: -123.166667, rank: 3} # 34596
   - {name: Bodega Canyon, kind: canyon, lat: 38.233333, lon: -123.583333, rank: 2} # 6280
 
   # --- Off San Francisco and Half Moon Bay ---
@@ -24,6 +23,10 @@ features:
   - {name: Pioneer Seamount, kind: seamount, lat: 37.3564, lon: -123.42768, rank: 1} # 6192
   - {name: Guide Seamount, kind: seamount, lat: 37.01557, lon: -123.34844, rank: 1} # 6415
   - {name: Pioneer Canyon, kind: canyon, lat: 37.283333, lon: -123.25, rank: 1} # 34194
+  # Anglers' names (not in any gazetteer): Coastside Fishing Club's waypoint list
+  # (coastsidefishingclub.com/favorite-links/, archived 2025-04-28; whole arc-minutes). Not
+  # snapped, so the label keeps the anglers' number.
+  - {name: "601", kind: seamount, lat: 36.983333, lon: -122.85, rank: 1, snap_km: 0, note: "Anglers' name (Coastside waypoint 36°59' 122°51')"}
 
   # --- Monterey Bay and Big Sur ---
   - {name: Ascension Canyon, kind: canyon, lat: 36.916667, lon: -122.466667, rank: 2} # 34731
@@ -32,7 +35,7 @@ features:
   - {name: Monterey Canyon, kind: canyon, lat: 36.666667, lon: -122.083333, rank: 1} # 6100
   - {name: Soquel Canyon, kind: canyon, lat: 36.8, lon: -122.0, rank: 3} # 5895
   - {name: Carmel Canyon, kind: canyon, lat: 36.533333, lon: -121.966667, rank: 3} # 34270
-  - {name: Sur Ridge, kind: ridge, lat: 36.35, lon: -122.316667, rank: 2} # 34979
+  - {name: "451", kind: seamount, lat: 36.35, lon: -122.316667, rank: 1, snap_km: 0, note: "Top of Sur Ridge, a.k.a. the Weenie Spot (Coastside waypoint 36°21' 122°19')"} # Sur Ridge: 34979, same point
   - {name: Sur Canyon, kind: canyon, lat: 36.1, lon: -122.066667, rank: 3} # 5903
   - {name: Partington Canyon, kind: canyon, lat: 36.133333, lon: -121.75, rank: 3} # 34730
   - {name: Taney Seamounts, kind: seamount, lat: 36.75, lon: -125.333333, rank: 1, snap_km: 15} # 5914 (a chain; label on the shallowest)
