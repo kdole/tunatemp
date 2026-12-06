@@ -164,6 +164,12 @@ button.icon {
   line-height: 1.45;
 }
 
+/* Popups above the panel, the banner and MapLibre's controls (z-index 2–3); MapLibre gives them
+   none, so a tap readout near the top-left or top-right was drawn underneath. */
+.maplibregl-popup {
+  z-index: 4;
+}
+
 /* Popup close: the same 29 px white rounded control as the panel's collapse button and MapLibre's
    map controls, with a stroked X like the collapse chevron, instead of MapLibre's small "×". */
 .maplibregl-popup .maplibregl-popup-content {

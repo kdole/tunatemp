@@ -59,9 +59,12 @@ function grid(layer, enc, f) {
 const SST = { scale: 0.001, offset: 15, transform: null, units: "degC" };
 const prefix = "runs/2026-12-03T14Z/20261203T142550Z/";
 const files = {
-  sst_24h: grid("sst_24h", SST, (x, y) => (x > 0.7 && y < 0.2 ? NaN : 12 + 6 * x + (x > 0.5 ? 1 : 0))),
-  sst_24h_age: grid("sst_24h_age", { scale: 0.01, offset: 0, transform: null, units: "h" }, (x) => 2 + 20 * x),
-  sst_24h_source: grid("sst_24h_source", { scale: 1, offset: 0, transform: null, units: "1", codes: { 1: "goes18", 2: "n20", 3: "n21" } }, (x) => (x < 0.5 ? 1 : 2)),
+  // The same SST fixture for both windows (the app opens on 72 h; the 24 h radio switches).
+  ...Object.fromEntries([24, 72].flatMap((w) => [
+    [`sst_${w}h`, grid(`sst_${w}h`, SST, (x, y) => (x > 0.7 && y < 0.2 ? NaN : 12 + 6 * x + (x > 0.5 ? 1 : 0)))],
+    [`sst_${w}h_age`, grid(`sst_${w}h_age`, { scale: 0.01, offset: 0, transform: null, units: "h" }, (x) => 2 + 20 * x)],
+    [`sst_${w}h_source`, grid(`sst_${w}h_source`, { scale: 1, offset: 0, transform: null, units: "1", codes: { 1: "goes18", 2: "n20", 3: "n21" } }, (x) => (x < 0.5 ? 1 : 2))],
+  ])),
   mur_bg: grid("mur_bg", { scale: 0.01, offset: 15, transform: null, units: "degC" }, (x) => 12 + 6 * x),
   chl_gapfilled: grid("chl_gapfilled", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => 10 ** (-1 + 2 * x)),
   // Days since observed: the west 30 % was gap-filled, last seen 3 days before.
@@ -73,18 +76,20 @@ const files = {
 // A front along the SST step at x = 0.5 (middle of the bbox).
 const midLon = (b.lon_min + b.lon_max) / 2;
 const vectors = {
-  fronts_24h: {
-    type: "FeatureCollection",
-    properties: { window_h: 24 },
-    features: [
-      {
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: [[midLon, b.lat_min + 0.2], [midLon, b.lat_max - 0.2]] },
-        properties: { length_km: 440, grad_c_km: 0.3, dt_c: 1.0 },
-      },
-    ],
-  },
-  isotherms_24h: { type: "FeatureCollection", properties: { window_h: 24 }, features: [] },
+  ...Object.fromEntries([24, 72].flatMap((w) => [
+    [`fronts_${w}h`, {
+      type: "FeatureCollection",
+      properties: { window_h: w },
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: [[midLon, b.lat_min + 0.2], [midLon, b.lat_max - 0.2]] },
+          properties: { length_km: 440, grad_c_km: 0.3, dt_c: 1.0 },
+        },
+      ],
+    }],
+    [`isotherms_${w}h`, { type: "FeatureCollection", properties: { window_h: w }, features: [] }],
+  ])),
   currents_hfr_25h: currentsFixture(),
   // Live readings for two of the static file's buoys (ADR-029); 46013 reports no water temp.
   buoys: {
@@ -126,15 +131,17 @@ const manifest = {
     {
       t: "2026-12-03T14Z", published: "2026-12-03T14:25:50Z", prefix,
       layers: {
-        sst_24h: layerEntry("sst_24h", {
-          data_time: "2026-12-03T11:00:00Z", clear_frac: 0.7, range: [12, 19], window_h: 24,
-          scenes: { goes18: 24, n20: 3 }, newest_source: "goes18", newest_clear_frac: 0.15,
-        }),
-        sst_24h_age: layerEntry("sst_24h_age", {}),
-        sst_24h_source: layerEntry("sst_24h_source", {}),
+        ...Object.fromEntries([24, 72].flatMap((w) => [
+          [`sst_${w}h`, layerEntry(`sst_${w}h`, {
+            data_time: "2026-12-03T11:00:00Z", clear_frac: 0.7, range: [12, 19], window_h: w,
+            scenes: { goes18: w, n20: 3 }, newest_source: "goes18", newest_clear_frac: 0.15,
+          })],
+          [`sst_${w}h_age`, layerEntry(`sst_${w}h_age`, {})],
+          [`sst_${w}h_source`, layerEntry(`sst_${w}h_source`, {})],
+          [`fronts_${w}h`, { status: "ok", geojson: `${prefix}fronts_${w}h.geojson`, features: 1 }],
+          [`isotherms_${w}h`, { status: "ok", geojson: `${prefix}isotherms_${w}h.geojson`, features: 0 }],
+        ])),
         mur_bg: layerEntry("mur_bg", { data_date: "2026-12-02" }),
-        fronts_24h: { status: "ok", geojson: `${prefix}fronts_24h.geojson`, features: 1 },
-        isotherms_24h: { status: "ok", geojson: `${prefix}isotherms_24h.geojson`, features: 0 },
         currents_hfr_25h: {
           status: "ok", geojson: `${prefix}currents_hfr_25h.geojson`, window_h: 25,
           data_time: "2026-12-03T09:00:00Z", features: vectors.currents_hfr_25h.features.length,
@@ -356,7 +363,7 @@ try {
   // SST status separates the composite's coverage from the newest scene's.
   {
     const st = await page.locator("#status").textContent();
-    const want = opts.live ? /h composite: \d+% of the sea clear\. Newest scene/ : /24 h composite: 70% of the sea clear\. Newest scene .*\(GOES-18, 15% clear\)/;
+    const want = opts.live ? /h composite: \d+% of the sea clear\. Newest scene/ : /72 h composite: 70% of the sea clear\. Newest scene .*\(GOES-18, 15% clear\)/;
     if (!want.test(st ?? "")) problems.push(`SST status wording: ${st}`);
   }
 

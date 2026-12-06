@@ -28,6 +28,7 @@ import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
 import { effectiveRange, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 import { formatCourse, formatNm, outbound, rhumb, type LonLat } from "./lib/measure";
+import { coverCamera } from "./lib/view";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -138,8 +139,9 @@ const state = {
   manifest: null as Manifest | null,
   runIndex: 0,
   layer: "sst" as LayerKey,
-  window: (Number(localStorage.getItem("window")) === 72 ? 72 : 24) as Window,
-  overlays: { fronts: true, iso: false, mur: true, fade: true, depth: true, marks: true } as Record<Overlay, boolean>,
+  // New visitors start on 72 h (more clear water); a saved choice wins.
+  window: (Number(localStorage.getItem("window")) === 24 ? 24 : 72) as Window,
+  overlays: { fronts: true, iso: false, mur: true, fade: false, depth: true, marks: true } as Record<Overlay, boolean>,
   currents: parseCurrents(localStorage.getItem("currents")),
   scales: {} as Record<LayerKey, Scale>,
   current: null as ValueGrid | null, // grid shown on the map
@@ -189,14 +191,14 @@ el.currents.value = state.currents;
 
 // --- Map ---------------------------------------------------------------------------------------
 
+// Open zoomed in until the region fills the screen (on a phone: no empty strips above and below).
+const mapEl = $("map");
+const startView = coverCamera(bbox, mapEl.clientWidth, mapEl.clientHeight);
 const map = new maplibregl.Map({
-  container: "map",
+  container: mapEl,
   style: BASE_STYLE,
-  bounds: [
-    [bbox.lon_min, bbox.lat_min],
-    [bbox.lon_max, bbox.lat_max],
-  ],
-  fitBoundsOptions: { padding: 20 },
+  center: startView.center,
+  zoom: startView.zoom,
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
