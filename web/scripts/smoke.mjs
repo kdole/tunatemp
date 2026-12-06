@@ -347,9 +347,17 @@ try {
     if (!want.test(st ?? "")) problems.push(`SST status wording: ${st}`);
   }
 
+  // Map credits (ADR-031): Copernicus only while one of its layers is shown; no NOAA lines.
+  const credits = () => page.evaluate(() => document.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent ?? "");
+  const sstCredits = await credits();
+  if (/Copernicus|NOAA/.test(sstCredits) || (opts.live && !/OpenStreetMap/.test(sstCredits))) problems.push(`SST credits: ${sstCredits}`);
+
   // Switch to chlorophyll: still no errors.
   await page.locator('input[name="layer"][value="chl"]').check();
   await page.waitForTimeout(500);
+  const chlCredits = await credits();
+  if (!/Copernicus Marine Service/.test(chlCredits)) problems.push(`chl credits lack Copernicus: ${chlCredits}`);
+  else console.log(`credits on chlorophyll: ${chlCredits}`);
   const status = await page.locator("#status").textContent();
   if (!/chlorophyll/i.test(status ?? "")) problems.push(`chl status missing: ${status}`);
   else if (!/Hatched = gap-filled/.test(status ?? "")) problems.push(`chl status doesn't explain the hatching: ${status}`);

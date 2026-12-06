@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (measure tool, ADR-030)_
+_Last updated: 2026-12-05 (map credits, ADR-031)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-05 (measure tool, ADR-030)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Map credits (2026-12-05, ADR-031).** Credits fold into (i) after 5 s or the first tap/pan/zoom (were covering the bottom of the map on phones); NOAA lines dropped (public domain); "Names: Marine Regions / GEBCO"; Copernicus Marine credit shown only while chlorophyll, sea height or altimetry currents are on. Smoke checks the credits on SST and chlorophyll; checked folding at 420×800.
 - **Measure tool (2026-12-05, ADR-030). Deployed 2026-12-05 (4a8d2ac): CI + Pages ok, bundle on tunatemp.com has it.** Ruler button (top right) → two taps give "107 NM · 270° T", "Pillar Point → Cordell Bank", "Back 090° T"; course from the eastern end to the western end whatever the tap order; rhumb line (= the straight line drawn on the map), true course; ends draggable; snaps to the port, landmarks and buoys within 8 px; Esc or the button ends it. `web/src/lib/measure.ts` (+5 tests, web 38); smoke measures a horizontal line (270°/090°). Checked at 800×600 and 420×800 with live data (attribution collapses while measuring so it doesn't cover the card).
   - Open: magnetic course (needs WMM or a fixed variation), multi-leg routes, run time at a cruising speed — if wanted.
 - **Live buoy readings (2026-12-05, ADR-029).** New group `buoys` (`layers.buoy_obs`, `tunatemp.buoys`, +5 tests, pipeline 134; wave period/direction filled from a row ≤ 1 h older when the newest wave row lacks them): NDBC 5-day file per station → `buoys` GeoJSON with the newest valid water temp (+24 h change), wind, waves, air; 0.4 s, 1 KB; carry-forward 3 h. Web: buoy labels "46026 64.4°" from zoom 7, tap lists the readings (`formatBuoyObs`, `buoyLabelTemp`, +2 tests, web 33); smoke fixture has a `buoys` layer. Checked with a local run (2026-12-06T00Z): 9/11 reporting, 7 with water temp; 46026 64.4 °F vs satellite 64.3 °F.

@@ -208,6 +208,23 @@ map.addControl(
 );
 map.addControl(new maplibregl.ScaleControl({ unit: "nautical" }), "bottom-left");
 
+// Map credits start open (MapLibre's compact attribution) and fold into the (i) button after 5 s or
+// at the first tap, pan or zoom, as the OSM attribution guidelines allow (§1.5.2). MapLibre itself
+// only folds them on a drag, so on a phone they covered the bottom of the map. Once only, so the
+// (i) button keeps working as a toggle afterwards.
+{
+  let done = false;
+  const fold = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+    for (const ev of ["click", "zoomstart", "dragstart"] as const) map.off(ev, fold);
+  };
+  const timer = setTimeout(fold, 5000);
+  for (const ev of ["click", "zoomstart", "dragstart"] as const) map.on(ev, fold);
+}
+
 // State for the browser smoke test (scripts/smoke.mjs) and debugging:
 // <html data-map-state="loading|loaded|error" data-data-state="loading|loaded|error"
 //  data-fronts="<number of front lines drawn>" data-currents="<number of current arrows>">.
@@ -411,8 +428,10 @@ const SEAFLOOR_INK = "#1b3a5c";
 function addStaticLayers(): void {
   const below = map.getLayer("iso-minor") ? "iso-minor" : firstSymbolLayer();
   const glyphs = !!map.getStyle().glyphs;
-  map.addSource("depth", { type: "geojson", data: EMPTY, attribution: "Depths: NOAA ETOPO 2022" });
-  map.addSource("landmarks", { type: "geojson", data: EMPTY, attribution: "Names: GEBCO gazetteer; buoys: NOAA NDBC" });
+  // NOAA data (ETOPO depths, NDBC buoys) is public domain: no credit line (ADR-031).
+  map.addSource("depth", { type: "geojson", data: EMPTY });
+  // Feature names from Marine Regions (CC BY 4.0), which carries the GEBCO gazetteer names (ADR-028).
+  map.addSource("landmarks", { type: "geojson", data: EMPTY, attribution: "Names: Marine Regions / GEBCO" });
   const line = (id: string, major: boolean): maplibregl.LineLayerSpecification => ({
     id,
     type: "line",
@@ -729,6 +748,23 @@ function draw(): void {
   }
 }
 
+/**
+ * The Copernicus Marine licence asks for a credit wherever its data is shown (chlorophyll, sea
+ * height, altimetry currents; ADR-031). MapLibre lists a source's attribution only while a visible
+ * layer uses it, so an empty source with a layer whose visibility follows those layers carries it.
+ */
+function setCopernicusCredit(on: boolean): void {
+  if (!map.getSource("copernicus")) {
+    map.addSource("copernicus", {
+      type: "geojson",
+      data: EMPTY,
+      attribution: "Chlorophyll, sea height: generated using E.U. Copernicus Marine Service Information",
+    });
+    map.addLayer({ id: "copernicus-credit", type: "circle", source: "copernicus", layout: { visibility: "none" } });
+  }
+  map.setLayoutProperty("copernicus-credit", "visibility", on ? "visible" : "none");
+}
+
 function setVectors(id: "fronts" | "isotherms" | "currents", fc: FeatureCollection | null): void {
   (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(fc ?? EMPTY);
 }
@@ -793,6 +829,7 @@ async function show(): Promise<void> {
   setVectors("fronts", fronts);
   setVectors("isotherms", iso);
   setVectors("currents", currents);
+  setCopernicusCredit(state.layer === "chl" || state.layer === "ssh" || state.currents === "geo");
   root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
   root.dataset.currents = String(currents?.features.length ?? 0);
   if (state.layer === "none") root.dataset.dataState = "loaded";

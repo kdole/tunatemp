@@ -250,3 +250,14 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 - Taps within 8 px (`MEASURE_SNAP_PX`; tap-to-read uses 14) of the home port or a visible landmark/buoy snap to it and use its name (also after a drag ends). The port's popup is detached while measuring so a tap on it measures instead.
 **Alternatives:** Great-circle distance/initial bearing (the drawn straight line wouldn't match); course from first tap to second (easy to get backwards; the west-end rule makes the order irrelevant); a multi-leg route (later, if wanted).
 **Consequences:** Measuring hides the tap readout until turned off. No magnetic course yet; adding it means bundling a WMM declination (or a fixed per-region variation from config). Possible next steps: multi-leg routes, run time at a cruising speed.
+
+## ADR-031 — Map credits: only the required ones, folded behind (i) after 5 s or the first interaction
+**2026-12-05 · Accepted**
+**Context:** On a phone the open credits covered the bottom of the map: MapLibre's compact attribution starts open and folds only on a drag. Krishna asked whether they could start hidden and whether all of them are required.
+**Decision:**
+- Credits start open and fold into the (i) button after 5 s or at the first tap, pan or zoom (once; (i) toggles them after that). The OSM attribution guidelines (osmfoundation.org Licence/Attribution_Guidelines §1.5.2, read 2026-12-05) allow exactly these triggers; they don't clearly allow starting folded ("should not require individuals to interact with the map … to see the attribution").
+- Kept: base map "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" (ODbL; OpenMapTiles CC BY; OpenFreeMap asks for it); "Names: Marine Regions / GEBCO" (Marine Regions is CC BY 4.0; was mislabelled "GEBCO gazetteer").
+- Added: "Chlorophyll, sea height: generated using E.U. Copernicus Marine Service Information", the credit the Copernicus Marine licence asks for, shown only while chlorophyll, sea height or altimetry currents are on (an empty source whose layer's visibility follows them; MapLibre lists only sources used by visible layers).
+- Dropped: "Depths: NOAA ETOPO 2022", "buoys: NOAA NDBC". US government data is public domain; citation is a courtesy. MUR/GOES/VIIRS SST likewise need no credit.
+**Alternatives:** Starting folded (not clearly allowed); a separate About page (more UI for the same text).
+**Consequences:** The credits show for ≤ 5 s at load. A new data source needs its licence checked and, if it requires credit, an `attribution` on a source that is visible exactly when its data is. Not legal advice; my reading of the licences.
