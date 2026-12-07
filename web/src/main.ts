@@ -1332,19 +1332,18 @@ map.on("click", async (ev) => {
     line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} <span class="dim">(${how})</span>`);
   }
   if (!Number.isNaN(ssh)) line(`Sea height ${formatSigned(ssh * 100)} cm <span class="dim">vs. area average</span>`);
-  if (!Number.isNaN(chl)) {
+  // One chlorophyll reading: the product on screen (ADR-033). Latest pass on that view, else daily.
+  if (state.layer === "chl" && state.chlMode === "pass") {
+    const pass = okLayer(run, "chl_pass");
+    const t = typeof pass?.data_time === "string" ? new Date(pass.data_time) : null;
+    const when = t ? formatTime(t).replace(/^\w+, /, "") : "?"; // "Dec 6, 12:41 PM"
+    if (!Number.isNaN(chlPass)) line(`Chl ${formatChl(chlPass)} mg/m³ <span class="dim">(PACE pass ${when})</span>`);
+    else if (pass && !cover) line(`<span class="dim">Chl: cloud here in the ${when} pass</span>`);
+  } else if (!Number.isNaN(chl)) {
     const e = okLayer(run, "chl_gapfilled");
     const lookback = chlAge ? okLayer(run, chlAge)?.lookback_days : undefined;
     const obs = formatChlObs(chlObsAge, e?.data_date as string | undefined, typeof lookback === "number" ? lookback : null);
-    line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(${obs})</span>` : ""}`);
-  }
-  // Latest pass (ADR-033): its own reading wherever it saw the water; on that layer, say so if not.
-  const pass = okLayer(run, "chl_pass");
-  const passWhen = typeof pass?.data_time === "string" ? formatTime(new Date(pass.data_time)) : "?";
-  if (!Number.isNaN(chlPass)) {
-    line(`Chl ${formatChl(chlPass)} mg/m³ <span class="dim">(PACE pass ${passWhen})</span>`);
-  } else if (state.layer === "chl" && state.chlMode === "pass" && pass && !cover) {
-    line(`<span class="dim">Latest pass (${passWhen}): cloud here</span>`);
+    line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(daily map, ${obs})</span>` : ""}`);
   }
   closePopup();
   popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);

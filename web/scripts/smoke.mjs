@@ -390,7 +390,7 @@ try {
   // The tap says whether the chlorophyll there was observed or filled.
   await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
   const chlRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
-  if (!/Chl [0-9.]+ mg\/m³ \((observed|gap-filled)/.test(chlRead ?? "")) problems.push(`chl readout without observed/filled: ${chlRead}`);
+  if (!/Chl [0-9.]+ mg\/m³ \(daily map, (observed|gap-filled)/.test(chlRead ?? "") || /PACE/.test(chlRead ?? "")) problems.push(`chl readout without observed/filled: ${chlRead}`);
   else console.log(`chl tap readout: ${chlRead}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl.png") });
   // Fill gaps off → observed cells only.
@@ -419,12 +419,12 @@ try {
     if (!opts.live) {
       await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
       const passRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
-      if (!/Chl [0-9.]+ mg\/m³ \(PACE pass /.test(passRead ?? "")) problems.push(`pass tap: ${passRead}`);
+      if (!/Chl [0-9.]+ mg\/m³ \(PACE pass Dec /.test(passRead ?? "") || /daily map/.test(passRead ?? "")) problems.push(`pass tap: ${passRead}`);
       else console.log(`pass tap readout: ${passRead}`);
       await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.85); // fixture cloud, clear of the panel
       await page.waitForTimeout(500);
       const cloudRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
-      if (!/Latest pass \(.*\): cloud here/.test(cloudRead ?? "")) problems.push(`pass tap in cloud: ${cloudRead}`);
+      if (!/Chl: cloud here in the Dec .* pass/.test(cloudRead ?? "") || /daily map/.test(cloudRead ?? "")) problems.push(`pass tap in cloud: ${cloudRead}`);
     }
     if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl-pass.png") });
   }
