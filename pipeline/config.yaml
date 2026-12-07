@@ -66,6 +66,14 @@ chlorophyll:
   # CMEMS gap-free L4 flags each cell as observed or interpolated per day. The app marks filled
   # cells and says how many days ago each was last observed, looking back this far (ADR-022).
   obs_lookback_days: 7
+  # "Latest pass" (ADR-033): the newest PACE OCI L2 NRT overpass alone, observed pixels only.
+  pass:
+    lookback_h: 72 # show the newest usable overpass from this far back
+    pass_gap_h: 3 # granules this close in time are one overpass (two orbits ~95 min apart)
+    min_clear_frac: 0.02 # skip a newer overpass with less of the open sea clear (cloud)
+    max_pixel_frac: 0.75 # a display cell takes the nearest good pixel within this × its spacing
+    # l2_flags that reject a pixel; default = OB.DAAC's standard L3 chlorophyll mask (layers.py)
+    # l2_mask: [ATMFAIL, LAND, ...]
 
 display:
   # The app fits the SST colours to each run by default; Reset switches to this fixed range (°F),
@@ -103,7 +111,7 @@ run:
   # is at most this many hours older (ADR-024). The app shows each layer's own data date/time.
   # Daily products can be a few days old; hourly currents go stale fast. SST is never reused
   # (its scenes are cached instead, cache.py).
-  carry_forward_h: {mur: 72, chl: 72, ssh: 72, currents: 6, buoys: 3}
+  carry_forward_h: {mur: 72, chl: 72, chlpass: 24, ssh: 72, currents: 6, buoys: 3}
 
 sources:
   # GOES-18 fallback when CoastWatch fails: PO.DAAC hourly files are ~46 MB each, so download at

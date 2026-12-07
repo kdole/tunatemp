@@ -31,6 +31,11 @@
           <label><input type="radio" name="window" value="72" checked /> 72 h</label>
         </div>
 
+        <div id="chlmode" class="seg hidden" role="radiogroup" aria-label="Chlorophyll product">
+          <label title="Copernicus daily map from all ocean-colour satellites, cloud gaps filled in (hatched). About 1½–2 days behind."><input type="radio" name="chlmode" value="daily" checked /> Daily</label>
+          <label title="The newest PACE satellite pass on its own (about 11 AM–1 PM, online ~3 h later): sharper and up to a day fresher, but only where it saw through the clouds. Reads somewhat higher than the daily map."><input type="radio" name="chlmode" value="pass" /> Latest pass</label>
+        </div>
+
         <div class="overlays">
           <label title="Temperature breaks (fronts) detected in the composite"><input type="checkbox" id="ov-fronts" checked /> Temp breaks</label>
           <label title="Lines of equal temperature, every ½ °F (whole degrees labelled). Turns depths off."><input type="checkbox" id="ov-iso" /> Isotherms</label>

@@ -14,6 +14,7 @@ import {
   formatLandmark,
   formatLatLon,
   formatScenes,
+  formatPassStatus,
   formatSstStatus,
   formatSigned,
   parseRunLabel,
@@ -57,6 +58,16 @@ describe("composite and break wording", () => {
     expect(formatSstStatus({ clear_frac: 0.3, data_time: e.data_time, source_errors: { n21: "x" } }, 72)).toBe(
       `72 h composite: 30% of the sea clear. Newest scene ${when}. From GOES-18 (missing: NOAA-21).`,
     );
+  });
+  it("describes the latest chlorophyll pass and a newer cloudy one", () => {
+    const t = "2026-12-06T20:41:48Z";
+    const now = new Date(t).getTime() + 26 * 3600_000;
+    const when = formatTime(new Date(t));
+    expect(formatPassStatus({ data_time: t, clear_frac: 0.128 }, now)).toBe(
+      `Latest PACE satellite pass ${when} (26 h ago), 13% of the sea clear. Observed pixels only, no gap filling.`,
+    );
+    const cloudy = { data_time: t, newer_cloudy: [{ time: "2026-12-07T20:41:48Z", clear_frac: 0 }] };
+    expect(formatPassStatus(cloudy, now)).toMatch(/\(26 h ago\)\. Observed pixels only, no gap filling\. The newer pass at .+ was clouded over\.$/);
   });
   it("formats a break in °F and °F per nautical mile", () => {
     // 0.15 °C/km = 0.27 °F/km = 0.5 °F/nm

@@ -69,6 +69,8 @@ const files = {
   chl_gapfilled: grid("chl_gapfilled", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => 10 ** (-1 + 2 * x)),
   // Days since observed: the west 30 % was gap-filled, last seen 3 days before.
   chl_obs_age_d: grid("chl_obs_age_d", { scale: 1, offset: 0, transform: null, units: "1" }, (x) => (x < 0.3 ? 3 : 0)),
+  // Latest PACE pass (ADR-033): clear over the east 60 %, cloud to the west.
+  chl_pass: grid("chl_pass", { scale: 0.001, offset: 0, transform: "log10", units: "mg m-3" }, (x) => (x < 0.4 ? NaN : 10 ** (-0.8 + 2 * x))),
   // A 12 cm eddy high in the middle of the region.
   ssh_anom: grid("ssh_anom", { scale: 0.001, offset: 0, transform: null, units: "m" }, (x, y) =>
     0.12 * Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2) / 0.05) - 0.03),
@@ -150,6 +152,10 @@ const manifest = {
         buoys: { status: "ok", geojson: `${prefix}buoys.geojson`, features: 2, reporting: 2, max_age_h: 6, data_time: "2026-12-03T13:40Z" },
         chl_gapfilled: layerEntry("chl_gapfilled", { data_date: "2026-12-01", range: [0.1, 10] }),
         chl_obs_age_d: layerEntry("chl_obs_age_d", { data_date: "2026-12-01", filled_frac: 0.3, lookback_days: 7 }),
+        chl_pass: layerEntry("chl_pass", {
+          data_time: "2026-12-02T20:41:48Z", clear_frac: 0.6, range: [0.2, 12],
+          newer_cloudy: [{ time: "2026-12-03T20:36:48Z", clear_frac: 0.004 }],
+        }),
         ssh_anom: layerEntry("ssh_anom", { data_date: "2026-12-03", range: [-0.03, 0.09], sla_regional_mean_m: 0.22 }),
       },
     },
@@ -394,6 +400,36 @@ try {
   if (!/Observed cells only/.test(obsOnly ?? "")) problems.push(`Fill gaps off on chl not reported: ${obsOnly}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl-observed.png") });
   await page.locator("#ov-mur").check();
+
+  // Latest pass: its own status (time, coverage, newer cloudy pass), no Copernicus credit,
+  // Fill gaps greyed, and the tap reads the pass where it saw the water and "cloud" where not.
+  await page.locator('input[name="chlmode"][value="pass"]').check();
+  await page.waitForTimeout(500);
+  const passStatus = (await page.locator("#status").textContent()) ?? "";
+  if (opts.live && /Latest-pass chlorophyll not available/.test(passStatus)) {
+    console.log(`latest pass: not in the live run yet (${passStatus})`);
+  } else {
+    if (!/Latest PACE satellite pass .*% of the sea clear\. Observed pixels only/.test(passStatus)) problems.push(`pass status: ${passStatus}`);
+    else console.log(`pass status: ${passStatus}`);
+    if (!opts.live && !/newer pass at .* was clouded over/.test(passStatus)) problems.push(`pass status lacks the cloudy newer pass: ${passStatus}`);
+    const passCredits = await credits();
+    if (/Copernicus/.test(passCredits)) problems.push(`Copernicus credit on the PACE pass: ${passCredits}`);
+    const fillOff = await page.locator("#ov-mur").evaluate((e) => e.parentElement.classList.contains("unavailable"));
+    if (!fillOff) problems.push("Fill gaps not greyed on the latest pass");
+    if (!opts.live) {
+      await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
+      const passRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+      if (!/Chl [0-9.]+ mg\/m³ \(PACE pass /.test(passRead ?? "")) problems.push(`pass tap: ${passRead}`);
+      else console.log(`pass tap readout: ${passRead}`);
+      await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.85); // fixture cloud, clear of the panel
+      await page.waitForTimeout(500);
+      const cloudRead = await page.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+      if (!/Latest pass \(.*\): cloud here/.test(cloudRead ?? "")) problems.push(`pass tap in cloud: ${cloudRead}`);
+    }
+    if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-chl-pass.png") });
+  }
+  await page.locator('input[name="chlmode"][value="daily"]').check();
+  await page.waitForTimeout(300);
 
   // Sea height: symmetric fitted range, status names the day, the tap reads it in cm.
   await page.locator('input[name="layer"][value="ssh"]').check();

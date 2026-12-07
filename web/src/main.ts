@@ -17,6 +17,7 @@ import {
   formatCurrent,
   formatLandmark,
   formatLatLon,
+  formatPassStatus,
   formatSstStatus,
   formatSigned,
   formatTime,
@@ -44,6 +45,8 @@ const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
 type LayerKey = "sst" | "chl" | "ssh";
 type Window = 24 | 72;
+// Chlorophyll: Copernicus daily gap-filled map, or the newest PACE pass alone (ADR-033).
+type ChlMode = "daily" | "pass";
 type Overlay = "fronts" | "iso" | "mur" | "fade" | "depth" | "marks";
 type Currents = "off" | "1h" | "25h" | "geo";
 const CURRENTS_LAYER: Record<Exclude<Currents, "off">, string> = {
@@ -82,7 +85,7 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     fit: (lo, hi) => [Math.floor(lo * 2) / 2, Math.ceil(hi * 2) / 2],
   },
   chl: {
-    grid: () => "chl_gapfilled",
+    grid: () => (state.chlMode === "pass" ? "chl_pass" : "chl_gapfilled"),
     units: "mg/m³",
     ramp: viridis,
     log: true,
@@ -112,6 +115,7 @@ const el = {
   panel: $("panel"),
   collapse: $<HTMLButtonElement>("collapse"),
   window: $("window"),
+  chlmode: $("chlmode"),
   run: $<HTMLSelectElement>("run"),
   older: $<HTMLButtonElement>("older"),
   newer: $<HTMLButtonElement>("newer"),
@@ -141,6 +145,7 @@ const state = {
   layer: "sst" as LayerKey,
   // New visitors start on 72 h (more clear water); a saved choice wins.
   window: (Number(localStorage.getItem("window")) === 24 ? 24 : 72) as Window,
+  chlMode: (localStorage.getItem("chlmode") === "pass" ? "pass" : "daily") as ChlMode,
   overlays: { fronts: true, iso: false, mur: true, fade: false, depth: true, marks: true } as Record<Overlay, boolean>,
   currents: parseCurrents(localStorage.getItem("currents")),
   scales: {} as Record<LayerKey, Scale>,
@@ -186,6 +191,9 @@ if (state.overlays.iso) state.overlays.depth = false;
 for (const k of Object.keys(state.overlays) as Overlay[]) el.overlays[k].checked = state.overlays[k];
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="window"]')) {
   input.checked = Number(input.value) === state.window;
+}
+for (const input of document.querySelectorAll<HTMLInputElement>('input[name="chlmode"]')) {
+  input.checked = input.value === state.chlMode;
 }
 el.currents.value = state.currents;
 
@@ -793,6 +801,7 @@ async function show(): Promise<void> {
   updateStatus();
   updateLegend();
   el.window.classList.toggle("hidden", state.layer !== "sst");
+  el.chlmode.classList.toggle("hidden", state.layer !== "chl");
   if (!run) return;
 
   const w = state.window;
@@ -810,7 +819,7 @@ async function show(): Promise<void> {
     hide("mur");
   } else {
     const isSst = state.layer === "sst";
-    const chlAge = state.layer === "chl" ? chlAgeLayer(run) : null;
+    const chlAge = state.layer === "chl" && state.chlMode === "daily" ? chlAgeLayer(run) : null;
     try {
       const [g, age, mur, obsAge] = await Promise.all([
         p,
@@ -841,7 +850,7 @@ async function show(): Promise<void> {
   setVectors("fronts", fronts);
   setVectors("isotherms", iso);
   setVectors("currents", currents);
-  setCopernicusCredit(state.layer === "chl" || state.layer === "ssh" || state.currents === "geo");
+  setCopernicusCredit((state.layer === "chl" && state.chlMode === "daily") || state.layer === "ssh" || state.currents === "geo");
   root.dataset.fronts = String(fronts?.features.length ?? 0); // for the smoke test
   root.dataset.currents = String(currents?.features.length ?? 0);
 }
@@ -908,6 +917,10 @@ function updateStatus(): void {
     } else {
       lines.push(`Water temp (${w} h) not available in this run${errorOf(run, "sst")}.`);
     }
+  } else if (state.layer === "chl" && state.chlMode === "pass") {
+    const e = okLayer(run, "chl_pass");
+    if (e) lines.push(formatPassStatus(e, Date.now()) + formatCarried(e.carried_from));
+    else lines.push(`Latest-pass chlorophyll not available in this run${errorOf(run, "chlpass")}.`);
   } else if (state.layer === "chl") {
     const e = okLayer(run, "chl_gapfilled");
     const ageName = chlAgeLayer(run);
@@ -949,7 +962,7 @@ function updateStatus(): void {
   }
   el.status.textContent = lines.join(" · ");
   const sst = state.layer === "sst";
-  const chl = state.layer === "chl";
+  const chl = state.layer === "chl" && state.chlMode === "daily"; // Fill gaps: daily map only
   const has: Record<Overlay, boolean> = {
     fronts: !!okVector(run, `fronts_${w}h`),
     iso: !!okVector(run, `isotherms_${w}h`),
@@ -1017,6 +1030,14 @@ el.collapse.addEventListener("click", () => {
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="layer"]')) {
   input.addEventListener("change", () => {
     state.layer = input.value as LayerKey;
+    void show();
+  });
+}
+for (const input of document.querySelectorAll<HTMLInputElement>('input[name="chlmode"]')) {
+  input.addEventListener("change", () => {
+    state.chlMode = input.value === "pass" ? "pass" : "daily";
+    localStorage.setItem("chlmode", state.chlMode);
+    closePopup();
     void show();
   });
 }
@@ -1232,14 +1253,14 @@ map.on("click", async (ev) => {
   const { lng, lat } = ev.lngLat;
   const w = state.window;
   const chlAge = chlAgeLayer(run);
-  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", chlAge ?? "", "mur_bg", "ssh_anom"];
+  const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", chlAge ?? "", "mur_bg", "ssh_anom", "chl_pass"];
   const grids = await Promise.allSettled(names.map((n) => loadGrid(run, n) ?? Promise.reject(new Error("n/a"))));
   const at = (i: number) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
   const cover = coverAt(ev.point);
-  const [sst, age, src, chl, chlObsAge, mur, ssh] = names.map((_, i) => (cover ? NaN : at(i)));
+  const [sst, age, src, chl, chlObsAge, mur, ssh, chlPass] = names.map((_, i) => (cover ? NaN : at(i)));
   const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
@@ -1316,6 +1337,14 @@ map.on("click", async (ev) => {
     const lookback = chlAge ? okLayer(run, chlAge)?.lookback_days : undefined;
     const obs = formatChlObs(chlObsAge, e?.data_date as string | undefined, typeof lookback === "number" ? lookback : null);
     line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(${obs})</span>` : ""}`);
+  }
+  // Latest pass (ADR-033): its own reading wherever it saw the water; on that layer, say so if not.
+  const pass = okLayer(run, "chl_pass");
+  const passWhen = typeof pass?.data_time === "string" ? formatTime(new Date(pass.data_time)) : "?";
+  if (!Number.isNaN(chlPass)) {
+    line(`Chl ${formatChl(chlPass)} mg/m³ <span class="dim">(PACE pass ${passWhen})</span>`);
+  } else if (state.layer === "chl" && state.chlMode === "pass" && pass && !cover) {
+    line(`<span class="dim">Latest pass (${passWhen}): cloud here</span>`);
   }
   closePopup();
   popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);

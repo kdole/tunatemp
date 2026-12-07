@@ -132,6 +132,24 @@ export function formatSstStatus(
   return `${head}. ${newest}. From ${scenes}${failed}.`;
 }
 
+/** Status line for the latest-pass chlorophyll layer (ADR-033): when the overpass was, how old,
+ * how much of the sea it saw, and any newer overpass skipped as cloudy. */
+export function formatPassStatus(
+  e: { data_time?: unknown; clear_frac?: unknown; newer_cloudy?: unknown },
+  now: number,
+): string {
+  const t = typeof e.data_time === "string" ? new Date(e.data_time) : null;
+  const when = t ? `${formatTime(t)} (${formatAgo(now - t.getTime())})` : "?";
+  const clear = typeof e.clear_frac === "number" ? `, ${pct(e.clear_frac)} of the sea clear` : "";
+  let s = `Latest PACE satellite pass ${when}${clear}. Observed pixels only, no gap filling.`;
+  if (Array.isArray(e.newer_cloudy) && e.newer_cloudy.length) {
+    const newest = e.newer_cloudy[0] as { time?: unknown };
+    const nt = typeof newest.time === "string" ? formatTime(new Date(newest.time)) : "?";
+    s += ` The newer pass at ${nt} was clouded over.`;
+  }
+  return s;
+}
+
 const KM_PER_NM = 1.852;
 
 /** A temperature break's size for the tap readout: "1.4 °F break, 0.6 °F/nm". */

@@ -405,6 +405,89 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
     ]
 
 
+PASS_FLAGS_DEFAULT = [  # OB.DAAC's standard Level-3 chlorophyll mask
+    "ATMFAIL", "LAND", "HILT", "HISATZEN", "STRAYLIGHT", "CLDICE", "COCCOLITH", "LOWLW",
+    "CHLWARN", "CHLFAIL", "NAVWARN", "MAXAERITER", "ATMWARN", "HISOLZEN", "NAVFAIL", "FILTER",
+    "HIGLINT",
+]  # fmt: skip
+
+
+def chl_latest_pass(ctx: Context) -> list[Layer]:
+    """Chlorophyll from the newest PACE OCI overpass alone (`chl_pass`, ADR-033): observed
+    pixels only, ~1 km, ~3 h after the pass. The granules of one overpass (one or two orbits
+    ~95 min apart) are merged; nothing is composited across days or sensors. A newer overpass
+    with less than `min_clear_frac` of the sea clear is skipped (and listed as `newer_cloudy`)."""
+    import earthaccess
+
+    from tunatemp import chlpass
+    from tunatemp.sources import pace
+
+    pc = (ctx.cfg.raw.get("chlorophyll") or {}).get("pass") or {}
+    lookback_h = float(pc.get("lookback_h", 72))
+    gap_h = float(pc.get("pass_gap_h", 3))
+    min_clear = float(pc.get("min_clear_frac", 0.02))
+    max_frac = float(pc.get("max_pixel_frac", 0.75))
+    use_flags = list(pc.get("l2_mask") or PASS_FLAGS_DEFAULT)
+
+    start = ctx.at - timedelta(hours=lookback_h)
+    earthaccess.login(strategy="environment")
+    entries = pace.search(ctx.cfg, start, ctx.at)
+    if not entries:
+        # A retry can't change what the catalogue holds (search errors themselves are retried).
+        raise NoRetry(f"no PACE granules over the region in the {lookback_h:.0f} h before the run")
+    cache = pace.PassCache(ctx.store, ctx.grid, use_flags, max_frac)
+    times = [pace.granule_time(r) for r in entries]
+    have: dict[np.datetime64, pace.Granule] = {}
+    todo = []
+    for r, t in zip(entries, times, strict=True):
+        g = cache.get(t)
+        if g is None:
+            todo.append(r)
+        else:
+            have[t] = g
+    new, errors = pace.download(todo, ctx.grid, use_flags, max_frac)
+    for g in new:
+        cache.put(g)
+        have[g.time] = g
+    pruned = cache.prune(_naive(start) - np.timedelta64(24, "h"))
+    log(
+        f"chl pass: {len(entries)} granules, {len(entries) - len(todo)} cached, {len(new)} new"
+        + (f", {len(errors)} failed" if errors else "")
+        + (f"; cache {cache.stored} stored, {pruned} pruned" if cache.store is not None else "")
+    )
+
+    sea = ctx.sea if ctx.sea is not None else np.ones(ctx.grid.shape, bool)
+    newer_cloudy: list[dict[str, Any]] = []
+    for idx in chlpass.group_passes(times, gap_h):
+        ts = sorted(times[i] for i in idx)
+        grids = [have[t].log_chl for t in ts if t in have and have[t].log_chl is not None]
+        merged = chlpass.merge_pass(grids) if grids else np.full(ctx.grid.shape, np.nan)
+        merged = np.where(sea, merged, np.nan)
+        clear = float(np.isfinite(merged[sea]).mean()) if sea.any() else 0.0
+        missing = sum(t not in have for t in ts)  # failed downloads: maybe a partial pass
+        if clear < min_clear:
+            newer_cloudy.append({"time": iso(ts[-1]), "clear_frac": round(clear, 3)})
+            continue
+        chl = 10.0**merged
+        meta: dict[str, Any] = {
+            "sources": ["pace_oci_l2_nrt"],
+            "data_time": iso(ts[-1]),
+            "pass_start": iso(ts[0]),
+            "granules": len(ts),
+            **stats(chl, ctx.sea),
+        }
+        if missing:
+            meta["granules_failed"] = missing
+        if newer_cloudy:
+            meta["newer_cloudy"] = newer_cloudy
+        return [Layer("chl_pass", chl, vg.CHL, meta)]
+    raise NoRetry(
+        f"no PACE overpass in the {lookback_h:.0f} h before the run had ≥ {min_clear:.0%} of the "
+        f"sea clear ({len(newer_cloudy)} overpasses, all cloudy)"
+        + (f"; download errors: {errors[0]}" if errors else "")
+    )
+
+
 def _hfr_hours(ctx: Context, hours: int) -> tuple[xr.Dataset, str, datetime, datetime]:
     """HF radar u/v for the `hours` before the run: NDBC's THREDDS first (upstream of ERDDAP,
     1–4 h fresher, no ERDDAP blacklist or reloads), then the PFEG ERDDAPs. Same data on the same
@@ -673,6 +756,7 @@ def _sst_names(cfg: Config) -> list[str]:
 
 sst_composite.layer_names = _sst_names  # type: ignore[attr-defined]
 chl_gapfree.layer_names = lambda cfg: ["chl_gapfilled", "chl_obs_age_d"]  # type: ignore[attr-defined]
+chl_latest_pass.layer_names = lambda cfg: ["chl_pass"]  # type: ignore[attr-defined]
 mur_background.layer_names = lambda cfg: ["mur_bg"]  # type: ignore[attr-defined]
 altimetry.layer_names = lambda cfg: ["ssh_anom", "ssh_currents"]  # type: ignore[attr-defined]
 hf_radar_currents.layer_names = lambda cfg: ["currents_hfr_1h", "currents_hfr_25h"]  # type: ignore[attr-defined]
@@ -682,6 +766,7 @@ buoy_obs.layer_names = lambda cfg: ["buoys"]  # type: ignore[attr-defined]
 GROUPS = {
     "sst": (sst_composite, True),
     "chl": (chl_gapfree, False),
+    "chlpass": (chl_latest_pass, False),
     "mur": (mur_background, False),
     "currents": (hf_radar_currents, False),
     "ssh": (altimetry, False),

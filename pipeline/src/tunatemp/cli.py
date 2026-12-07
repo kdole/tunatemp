@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="build and publish the layers for one hour")
     run.add_argument("--at", help="run hour, UTC ISO, e.g. 2025-08-17T20 (default: this hour)")
     run.add_argument(
-        "--layers", nargs="*", help="only these groups (sst chl mur currents ssh buoys)"
+        "--layers", nargs="*", help="only these groups (sst chl chlpass mur currents ssh buoys)"
     )
     run.add_argument("--out", help="write to this local folder instead of R2")
     health = sub.add_parser("health", help="summarize recent runs from the published manifest")

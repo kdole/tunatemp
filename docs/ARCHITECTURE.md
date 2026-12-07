@@ -81,6 +81,7 @@ runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run get
   sst_24h_age.grid.*  sst_24h_source.grid.*  sst_72h.grid.* ...  mur_bg.grid.*
   fronts_24h.geojson  isotherms_24h.geojson  fronts_72h.geojson ...  # gzip, Content-Encoding: gzip
   chl_gapfilled.grid.*  chl_obs_age_d.grid.*   # chl + days since each cell was observed (ADR-022)
+  chl_pass.grid.*                              # newest PACE overpass, observed pixels only (ADR-033)
   currents_hfr_1h.geojson  currents_hfr_25h.geojson  # HF radar arrow points (ADR-020), gzip
   ssh_anom.grid.*  ssh_currents.geojson  # altimetry: SLA − regional mean; geostrophic arrows (ADR-021)
 cache/scenes/v1/<tag>/<source>/<YYYYMMDDTHHMMSS>.npz  # SST scene cache (ADR-024); tag = grid + quality + SCENE_VERSION
@@ -113,6 +114,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
         "sst_24h_age": {"…": "same shape, units h"},
         "chl_gapfilled": {"status": "ok", "data_date": "2026-12-01", "…": "…"},
         "chl_obs_age_d": {"status": "ok", "filled_frac": 0.18, "unseen_frac": 0.001, "lookback_days": 7, "…": "…"},
+        "chl_pass": {"status": "ok", "data_time": "2026-12-06T20:41:48Z", "pass_start": "…", "granules": 2, "clear_frac": 0.13, "newer_cloudy": [{"time": "…", "clear_frac": 0.0}], "…": "…"},
         "chl": {"status": "missing", "error": "TimeoutError: …"}
       }
     }
@@ -149,7 +151,7 @@ CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.co
 - Every source is wrapped: timeout, 3 retries with backoff, then marked `missing` in the manifest.
 - Each group also has a wall-clock limit and the run a budget (`config.yaml` `run:`, ADR-023): a hung group is abandoned and marked missing, and the run still publishes what succeeded before the 20 min job timeout.
 - An ERDDAP host that answers 403 (IP blacklist) or fails to connect 3 times in a row is skipped for the rest of the run (`erddap._get`), without retries. A 404 "Currently unknown datasetID" (dataset reloading) isn't retried on that host either. ERDDAP requests are IPv4-only.
-- Fallbacks (ADR-024, ADR-026): MUR tries CoastWatch then upwell (`erddap.from_servers`); HF radar tries NDBC THREDDS (`sources/ndbc.py`), then the same two ERDDAPs; GOES-18 tries CoastWatch then PO.DAAC; SST scenes already in the scene cache are never downloaded again.
+- Fallbacks (ADR-024, ADR-026): MUR tries CoastWatch then upwell (`erddap.from_servers`); HF radar tries NDBC THREDDS (`sources/ndbc.py`), then the same two ERDDAPs; GOES-18 tries CoastWatch then PO.DAAC; SST scenes already in the scene cache are never downloaded again; nor are PACE granules (`cache/chlpass/`, ADR-033).
 - Carry-forward (ADR-024): a non-SST group that still fails reuses its layers from the newest earlier run (including an earlier publish of the same hour) if that is at most `run.carry_forward_h[group]` hours older. The app adds "from the … run; this hour's download failed".
 - Diagnostics: every failure is logged with its URL and underlying cause (`util.describe_error`); the run prints a per-group summary table, appends it to the Actions job summary (`$GITHUB_STEP_SUMMARY`), and stores `info` (`duration_s`, per-group status/seconds, `ci_run` link to the Actions log) on the manifest run entry.
 - A run publishes if at least one SST layer succeeded; otherwise it exits non-zero (Actions emails on failure).
