@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-05 (layer picker relabelled; all-California plan written)_
+_Last updated: 2026-12-06 (map tilt and rotation disabled)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-05 (layer picker relabelled; all-California plan written)
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Map tilt and rotation disabled (2026-12-06).** Two-finger vertical drag (and right-drag, Shift+arrows) tilted the map into 3D; two-finger twist / Ctrl-drag rotated it with no way back (compass hidden). Now a flat north-up chart: `maxPitch: 0`, `touchPitch: false`, `dragRotate: false`, rotation off for touch and keyboard (`web/src/main.ts`).
 - **New-visitor defaults, opening zoom, popup on top (2026-12-06).** Settings were already in localStorage (window, overlays, currents, colour range per layer; the layer itself is not saved and always opens on Temp). Defaults for a visitor with nothing saved, chosen by Krishna: Temp, **72 h** (was 24 h), Temp breaks, Fill gaps, Depths, Landmarks on; **Fade old off** (was on); Isotherms off; Fit range; Currents off. A saved choice still wins, so existing browsers keep their old settings. Opening view (`web/src/lib/view.ts` `coverCamera`, +3 tests, web 41): zoom until the bbox *covers* the screen (no map outside the region); on a tall phone the full north–south span shows and the view keeps the east (coast) edge, cropping offshore to the west; on a wide desktop the full east–west span shows, centred north–south (≈ Willits to San Jose at 1400×850; Monterey is off-screen). Tap popups now draw above the panel and map controls (`.maplibregl-popup { z-index: 4 }`; MapLibre gives them none). Smoke fixtures now have 72 h layers too; smoke passes (hermetic and live at 390×800 and 1400×850).
 - **CI smoke fixed (2026-12-05, 64bf2c2).** CI had failed on every push since 41a0eda: the currents tap ran 300 ms after the arrows loaded, before CI's software GL had drawn them. Now retries the tap (≤ 10 s). CI green again; Pages deploys were never blocked.
 - **Altimetry gaps fixed (2026-12-05).** Krishna saw gaps along the shore on Altimetry. Two pipeline bugs, not missing data: (1) coastal CMEMS cells whose 0.125° centre is on land in MUR's mask were masked *before* interpolating, leaving blocky gaps up to ~12 km (Point Arena, Bodega, Point Reyes, Half Moon Bay, Santa Cruz…); (2) the request stopped at the bbox, but source centres sit up to ~0.11° inside it, so a ~5 km strip along the south (and west) edge was empty. Now: request padded by one cell, interpolate from every cell, then apply the display sea mask; the mean and arrows still use open-sea cells inside the bbox. Local run: sea coverage 96.2 % → 100 %. Takes effect from the next hourly run after the push; older runs keep the gaps.

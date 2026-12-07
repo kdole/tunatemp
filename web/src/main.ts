@@ -200,7 +200,15 @@ const map = new maplibregl.Map({
   center: startView.center,
   zoom: startView.zoom,
   attributionControl: { compact: true },
+  // A flat, north-up chart: no tilt (two-finger drag on a trackpad/phone, right-drag, Shift+arrows)
+  // and no rotation (two-finger twist, Ctrl/right-drag). 3D perspective adds nothing to 2D data
+  // layers and distorts distances; with the compass hidden there'd be no way back to north-up.
+  maxPitch: 0,
+  touchPitch: false,
+  dragRotate: false,
 });
+map.touchZoomRotate.disableRotation();
+map.keyboard.disableRotation();
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 // maxZoom: show where you are among the fishing grounds, not the street you're on.
 map.addControl(

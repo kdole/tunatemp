@@ -126,6 +126,7 @@ Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead 
 - Loads `manifest.json` → builds the layer list; time picker over `runs[]`.
 - Scalar layers: fetch the value grid → color it into a canvas with the current color ramp → MapLibre `image`/`canvas` source over the bbox. Moving the min/max stops just re-colors it.
 - Tap → look up the same grid → shows the °F reading, the data age and the source.
+- The map is a flat, north-up chart: tilt and rotation are disabled (no compass control); pan, zoom and geolocate only.
 - Installable web app: a service worker caches the app shell + the latest run's files (whole files, so the Cache API works offline without range-request handling).
 - No backend. No cookies. No analytics initially.
 
