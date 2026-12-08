@@ -416,7 +416,9 @@ def chl_latest_pass(ctx: Context) -> list[Layer]:
     """Chlorophyll from the newest PACE OCI overpass alone (`chl_pass`, ADR-033): observed
     pixels only, ~1 km, ~3 h after the pass. The granules of one overpass (one or two orbits
     ~95 min apart) are merged; nothing is composited across days or sensors. A newer overpass
-    with less than `min_clear_frac` of the sea clear is skipped (and listed as `newer_cloudy`)."""
+    with less than `min_clear_frac` of the sea clear is skipped and listed in `newer_skipped` with
+    how much of the sea it viewed at all (`viewed_frac`: low = the orbit only clipped the region at
+    its swath edge; high = cloud)."""
     import earthaccess
 
     from tunatemp import chlpass
@@ -457,16 +459,25 @@ def chl_latest_pass(ctx: Context) -> list[Layer]:
     )
 
     sea = ctx.sea if ctx.sea is not None else np.ones(ctx.grid.shape, bool)
-    newer_cloudy: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     for idx in chlpass.group_passes(times, gap_h):
         ts = sorted(times[i] for i in idx)
         grids = [have[t].log_chl for t in ts if t in have and have[t].log_chl is not None]
         merged = chlpass.merge_pass(grids) if grids else np.full(ctx.grid.shape, np.nan)
         merged = np.where(sea, merged, np.nan)
         clear = float(np.isfinite(merged[sea]).mean()) if sea.any() else 0.0
+        views = [have[t].viewed for t in ts if t in have and have[t].viewed is not None]
+        viewed = np.logical_or.reduce(views) if views else np.zeros(ctx.grid.shape, bool)
+        viewed_frac = float(viewed[sea].mean()) if sea.any() else 0.0
         missing = sum(t not in have for t in ts)  # failed downloads: maybe a partial pass
         if clear < min_clear:
-            newer_cloudy.append({"time": iso(ts[-1]), "clear_frac": round(clear, 3)})
+            skipped.append(
+                {
+                    "time": iso(ts[-1]),
+                    "clear_frac": round(clear, 3),
+                    "viewed_frac": round(viewed_frac, 3),
+                }
+            )
             continue
         chl = 10.0**merged
         meta: dict[str, Any] = {
@@ -474,16 +485,17 @@ def chl_latest_pass(ctx: Context) -> list[Layer]:
             "data_time": iso(ts[-1]),
             "pass_start": iso(ts[0]),
             "granules": len(ts),
+            "viewed_frac": round(viewed_frac, 3),
             **stats(chl, ctx.sea),
         }
         if missing:
             meta["granules_failed"] = missing
-        if newer_cloudy:
-            meta["newer_cloudy"] = newer_cloudy
+        if skipped:
+            meta["newer_skipped"] = skipped
         return [Layer("chl_pass", chl, vg.CHL, meta)]
     raise NoRetry(
         f"no PACE overpass in the {lookback_h:.0f} h before the run had ≥ {min_clear:.0%} of the "
-        f"sea clear ({len(newer_cloudy)} overpasses, all cloudy)"
+        f"sea clear ({len(skipped)} overpasses: cloud, or only the swath edge)"
         + (f"; download errors: {errors[0]}" if errors else "")
     )
 

@@ -66,8 +66,15 @@ describe("composite and break wording", () => {
     expect(formatPassStatus({ data_time: t, clear_frac: 0.128 }, now)).toBe(
       `Latest PACE satellite pass ${when} (26 h ago), 13% of the sea clear. Observed pixels only, no gap filling.`,
     );
-    const cloudy = { data_time: t, newer_cloudy: [{ time: "2026-12-07T20:41:48Z", clear_frac: 0 }] };
-    expect(formatPassStatus(cloudy, now)).toMatch(/\(26 h ago\)\. Observed pixels only, no gap filling\. The newer pass at .+ was clouded over\.$/);
+    const skip = (viewed_frac?: number) => [{ time: "2026-12-07T19:38:05Z", clear_frac: 0, viewed_frac }];
+    expect(formatPassStatus({ data_time: t, newer_skipped: skip(0.9) }, now)).toMatch(
+      /\(26 h ago\)\. Observed pixels only, no gap filling\. The newer pass at .+ was clouded over\.$/,
+    );
+    expect(formatPassStatus({ data_time: t, newer_skipped: skip(0) }, now)).toMatch(
+      /The newer pass at .+ only clipped the edge of the area \(0% of the sea in view\)\.$/,
+    );
+    // Runs before viewed_frac: no claim about why.
+    expect(formatPassStatus({ data_time: t, newer_cloudy: skip() }, now)).toMatch(/The newer pass at .+ saw no clear water\.$/);
   });
   it("formats a break in °F and °F per nautical mile", () => {
     // 0.15 °C/km = 0.27 °F/km = 0.5 °F/nm

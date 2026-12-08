@@ -38,14 +38,20 @@ PREFIX = "cache/chlpass/v1"
 SCALE = 1000.0  # log10(mg m-3) = int16 / SCALE
 FILL = np.iinfo(np.int16).min
 # Bump when what a cached granule holds changes (reader, mask handling, gridding, encoding).
-PASS_VERSION = 1
+PASS_VERSION = 2  # 2: also caches `viewed`
 GRANULE_MINUTES = 5
+# A pixel the sensor viewed usefully, cloud or not: these flags mean the view itself was unusable
+# (too oblique at the swath edge, sun too low), so the pass didn't really look there.
+GEOMETRY_FLAGS = ("HISATZEN", "HISOLZEN", "NAVFAIL")
 
 
 @dataclass(frozen=True)
 class Granule:
     time: np.datetime64  # catalogue start time (UTC, naive): cache key and pass grouping
     log_chl: np.ndarray | None  # display grid, NaN = not observed; None = no good pixel
+    # Display cells the granule viewed with usable geometry (clear or cloudy); None = none. Tells
+    # "clouded over" from "the orbit only clipped the region at its swath edge" (2026-12-07 19:38Z).
+    viewed: np.ndarray | None = None
 
 
 def granule_time(g) -> np.datetime64:
@@ -55,8 +61,9 @@ def granule_time(g) -> np.datetime64:
 
 def read_granule(
     path: str, grid: DisplayGrid, use_flags: Sequence[str], max_frac: float, pad_deg: float = 0.1
-) -> np.ndarray:
-    """log10 chlor_a on the display grid (north first), NaN where not observed or flagged."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """(log10 chlor_a on the display grid (north first), NaN where not observed or flagged;
+    bool grid of cells viewed with usable geometry, see `GEOMETRY_FLAGS`)."""
     b = grid.bbox
     with xr.open_dataset(path, group="navigation_data") as nav:
         lon = nav.longitude.values.astype(float)
@@ -64,7 +71,9 @@ def read_granule(
     with xr.open_dataset(path, group="geophysical_data") as geo:
         chl = geo.chlor_a.values.astype(float)
         fl = geo.l2_flags
-        bad = l2_bad(fl.values, fl.attrs["flag_meanings"], fl.attrs["flag_masks"], use_flags)
+        meanings, masks = fl.attrs["flag_meanings"], fl.attrs["flag_masks"]
+        bad = l2_bad(fl.values, meanings, masks, use_flags)
+        oblique = l2_bad(fl.values, meanings, masks, GEOMETRY_FLAGS)
     near = (
         (lon >= b.lon_min - pad_deg)
         & (lon <= b.lon_max + pad_deg)
@@ -72,15 +81,18 @@ def read_granule(
         & (lat <= b.lat_max + pad_deg)
     )
     if not near.any():
-        return np.full(grid.shape, np.nan)
+        return np.full(grid.shape, np.nan), np.zeros(grid.shape, bool)
     # Cut to the rows/columns that touch the bbox (keeps the swath's 2-D layout for spacing).
     rows, cols = np.where(near)
     sl = np.s_[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1]
-    lon, lat, chl, bad = lon[sl], lat[sl], chl[sl], bad[sl]
+    lon, lat, chl, bad, oblique = lon[sl], lat[sl], chl[sl], bad[sl], oblique[sl]
     spacing = pixel_spacing_km(lon, lat)
     with np.errstate(invalid="ignore", divide="ignore"):
         logc = np.where(~bad & (chl > 0), np.log10(chl), np.nan)
-    return swath_to_grid(lon, lat, logc, spacing, grid.lon, grid.lat, max_frac)
+    grid_chl = swath_to_grid(lon, lat, logc, spacing, grid.lon, grid.lat, max_frac)
+    looked = np.where(oblique, np.nan, 1.0)
+    viewed = np.isfinite(swath_to_grid(lon, lat, looked, spacing, grid.lon, grid.lat, max_frac))
+    return grid_chl, viewed
 
 
 def _tag(grid: DisplayGrid, use_flags: Sequence[str], max_frac: float) -> str:
@@ -92,7 +104,7 @@ def _tag(grid: DisplayGrid, use_flags: Sequence[str], max_frac: float) -> str:
     return h.hexdigest()[:10]
 
 
-def encode(t: np.datetime64, log_chl: np.ndarray | None) -> bytes:
+def encode(t: np.datetime64, log_chl: np.ndarray | None, viewed: np.ndarray | None = None) -> bytes:
     if log_chl is None or not np.isfinite(log_chl).any():
         q = np.zeros((0, 0), np.int16)
     else:
@@ -100,18 +112,28 @@ def encode(t: np.datetime64, log_chl: np.ndarray | None) -> bytes:
         q = np.where(np.isfinite(log_chl), np.round(log_chl * SCALE).clip(-lim, lim), FILL).astype(
             np.int16
         )
+    if viewed is None or not viewed.any():
+        vb, vshape = np.zeros(0, np.uint8), np.zeros(2, np.int64)
+    else:
+        vb, vshape = np.packbits(viewed.ravel()), np.array(viewed.shape, np.int64)
     buf = io.BytesIO()
-    np.savez_compressed(buf, chl=q, time=np.array(str(np.datetime64(t, "s"))))
+    np.savez_compressed(
+        buf, chl=q, viewed=vb, viewed_shape=vshape, time=np.array(str(np.datetime64(t, "s")))
+    )
     return buf.getvalue()
 
 
-def decode(data: bytes) -> tuple[np.datetime64, np.ndarray | None]:
+def decode(data: bytes) -> tuple[np.datetime64, np.ndarray | None, np.ndarray | None]:
+    """(time, log10 chl or None, viewed or None)."""
     with np.load(io.BytesIO(data)) as z:
         t = np.datetime64(str(z["time"]), "s")
         q = z["chl"]
-    if q.size == 0:
-        return t, None
-    return t, np.where(q == FILL, np.nan, q / SCALE)
+        vb, vshape = z["viewed"], tuple(int(x) for x in z["viewed_shape"])
+    chl = None if q.size == 0 else np.where(q == FILL, np.nan, q / SCALE)
+    viewed = None
+    if vb.size:
+        viewed = np.unpackbits(vb, count=vshape[0] * vshape[1]).astype(bool).reshape(vshape)
+    return t, chl, viewed
 
 
 def _sid(t: np.datetime64) -> str:
@@ -151,13 +173,13 @@ class PassCache:
             data = self.store.get(f"{self.root}/{sid}.npz")
             if data is None:
                 return None
-            _, v = decode(data)
+            _, v, viewed = decode(data)
         except Exception as e:  # noqa: BLE001
             log(f"chl pass: cached {sid} unreadable ({describe_error(e, 200)})", "warning")
             return None
-        if v is not None and v.shape != self.shape:
+        if any(a is not None and a.shape != self.shape for a in (v, viewed)):
             return None
-        return Granule(t, v)
+        return Granule(t, v, viewed)
 
     def put(self, g: Granule) -> None:
         if self.store is None:
@@ -166,7 +188,7 @@ class PassCache:
         try:
             self.store.put(
                 f"{self.root}/{sid}.npz",
-                encode(g.time, g.log_chl),
+                encode(g.time, g.log_chl, g.viewed),
                 "application/octet-stream",
                 "no-store",
             )
@@ -232,11 +254,13 @@ def download(
                 errors.append(f"{_sid(t)}: {describe_error(item, 200)}")
                 continue
             try:
-                v = read_granule(str(item), grid, use_flags, max_frac)
+                v, viewed = read_granule(str(item), grid, use_flags, max_frac)
             except Exception as e:  # noqa: BLE001 — one bad file mustn't lose the others
                 errors.append(f"{_sid(t)}: {describe_error(e, 200)}")
                 continue
-            out.append(Granule(t, v if np.isfinite(v).any() else None))
+            out.append(
+                Granule(t, v if np.isfinite(v).any() else None, viewed if viewed.any() else None)
+            )
     if errors and not out:
         raise RuntimeError(f"all {len(entries)} PACE downloads failed ({errors[0]})")
     return out, errors

@@ -112,14 +112,17 @@ def test_pass_cache_round_trip(tmp_path):
     t1, t2 = np.datetime64("2026-12-06T20:36:48"), np.datetime64("2026-12-01T20:00:00")
     v = np.full(grid.shape, np.nan)
     v[10, 10] = np.log10(0.25)
-    cache.put(pace.Granule(t1, v))
+    seen = np.zeros(grid.shape, bool)
+    seen[:20, :30] = True
+    cache.put(pace.Granule(t1, v, seen))
     cache.put(pace.Granule(t2, None))
     fresh = pace.PassCache(store, grid, ["CLDICE"], 0.75)
     g = fresh.get(t1)
     assert g is not None and g.log_chl[10, 10] == pytest.approx(np.log10(0.25), abs=1e-3)
     assert np.isnan(g.log_chl[0, 0])
+    assert g.viewed is not None and (g.viewed == seen).all()
     empty = fresh.get(t2)
-    assert empty is not None and empty.log_chl is None  # cached cloudy marker
+    assert empty is not None and empty.log_chl is None and empty.viewed is None  # nothing seen
     assert fresh.get(np.datetime64("2026-12-07T20:00:00")) is None
     # Another flag list is another cache.
     assert pace.PassCache(store, grid, ["LAND"], 0.75).get(t1) is None
@@ -127,8 +130,9 @@ def test_pass_cache_round_trip(tmp_path):
     assert pace.PassCache(store, grid, ["CLDICE"], 0.75).get(t2) is None
 
 
-def fake_pace(monkeypatch, granules: dict[str, np.ndarray | None]):
-    """Catalogue = `granules` (start time → log10 chl grid or None for cloud); counts downloads."""
+def fake_pace(monkeypatch, granules: dict):
+    """Catalogue = `granules` (start time → log10 chl grid, None, or (chl, viewed)); viewed
+    defaults to where chl is finite. Counts downloads."""
     mod = types.ModuleType("earthaccess")
     mod.login = lambda **kw: None
     monkeypatch.setitem(sys.modules, "earthaccess", mod)
@@ -144,7 +148,9 @@ def fake_pace(monkeypatch, granules: dict[str, np.ndarray | None]):
         for r in todo:
             t = pace.granule_time(r)
             downloaded.append(str(t))
-            out.append(pace.Granule(t, granules[str(t)]))
+            g = granules[str(t)]
+            chl, viewed = g if isinstance(g, tuple) else (g, None if g is None else np.isfinite(g))
+            out.append(pace.Granule(t, chl, viewed))
         return out, []
 
     monkeypatch.setattr(pace, "download", download)
@@ -161,14 +167,18 @@ def test_latest_pass_skips_cloudy_newer_pass_and_merges_orbits(monkeypatch, tmp_
     east[:, 150:300] = np.log10(0.8)
     speck = np.full(grid.shape, np.nan)
     speck[0, :5] = 0.0  # a few pixels: < 2 % clear
+    everywhere = np.ones(grid.shape, bool)
+    edge = np.zeros(grid.shape, bool)
+    edge[:, -10:] = True  # the swath edge clips the east side: 2 % of the sea viewed
     downloaded = fake_pace(
         monkeypatch,
         {
             "2026-12-05T20:07:13": east,  # older, clearer: not shown
             "2026-12-06T19:32:39": west,  # two orbits of the shown overpass
             "2026-12-06T21:05:57": east,
-            "2026-12-07T20:36:48": speck,  # newest, cloudy
-            "2026-12-07T20:41:48": None,
+            "2026-12-07T16:36:48": (speck, everywhere),  # viewed everywhere, cloudy
+            "2026-12-07T16:41:48": (None, everywhere),
+            "2026-12-07T20:36:48": (None, edge),  # newest: only the swath edge
         },
     )
     at = datetime(2026, 12, 7, 23, tzinfo=UTC)
@@ -178,17 +188,22 @@ def test_latest_pass_skips_cloudy_newer_pass_and_merges_orbits(monkeypatch, tmp_
     m = layer.meta
     assert m["data_time"] == "2026-12-06T21:05:57Z" and m["pass_start"] == "2026-12-06T19:32:39Z"
     assert m["granules"] == 2
-    assert m["newer_cloudy"] == [{"time": "2026-12-07T20:41:48Z", "clear_frac": 0.0}]
+    assert m["newer_skipped"] == [
+        {"time": "2026-12-07T20:36:48Z", "clear_frac": 0.0, "viewed_frac": 0.021},
+        {"time": "2026-12-07T16:41:48Z", "clear_frac": 0.0, "viewed_frac": 1.0},
+    ]
+    assert m["viewed_frac"] == pytest.approx(300 / grid.width, abs=1e-3)
     v = layer.values
     assert v[5, 10] == pytest.approx(0.2)
     assert v[5, 250] == pytest.approx(0.8)
     assert v[5, 175] == pytest.approx(10 ** ((np.log10(0.2) + np.log10(0.8)) / 2))  # overlap
     assert np.isnan(v[5, 400])
     assert m["clear_frac"] == pytest.approx(300 / grid.width, abs=1e-3)
-    assert len(downloaded) == 5
-    # The next run reads every granule from the cache.
-    chl_latest_pass(ctx)
-    assert len(downloaded) == 5
+    assert len(downloaded) == 6
+    # The next run reads every granule from the cache, with the same result.
+    [again] = chl_latest_pass(ctx)
+    assert len(downloaded) == 6
+    assert again.meta == m
 
 
 def test_latest_pass_all_cloudy_is_not_retried(monkeypatch):
@@ -196,5 +211,5 @@ def test_latest_pass_all_cloudy_is_not_retried(monkeypatch):
     grid = display_grid(cfg)
     fake_pace(monkeypatch, {"2026-12-07T20:36:48": None})
     ctx = Context(cfg=cfg, at=datetime(2026, 12, 7, 23, tzinfo=UTC), grid=grid, sea=None)
-    with pytest.raises(NoRetry, match="all cloudy"):
+    with pytest.raises(NoRetry, match="cloud, or only the swath edge"):
         chl_latest_pass(ctx)

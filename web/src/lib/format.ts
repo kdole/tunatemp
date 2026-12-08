@@ -132,20 +132,33 @@ export function formatSstStatus(
   return `${head}. ${newest}. From ${scenes}${failed}.`;
 }
 
+/** Below this share of the sea in view, a skipped pass "clipped the edge" rather than "clouded over". */
+const MISSED_VIEWED_FRAC = 0.2;
+
 /** Status line for the latest-pass chlorophyll layer (ADR-033): when the overpass was, how old,
  * how much of the sea it saw, and any newer overpass skipped as cloudy. */
 export function formatPassStatus(
-  e: { data_time?: unknown; clear_frac?: unknown; newer_cloudy?: unknown },
+  e: { data_time?: unknown; clear_frac?: unknown; newer_skipped?: unknown; newer_cloudy?: unknown },
   now: number,
 ): string {
   const t = typeof e.data_time === "string" ? new Date(e.data_time) : null;
   const when = t ? `${formatTime(t)} (${formatAgo(now - t.getTime())})` : "?";
   const clear = typeof e.clear_frac === "number" ? `, ${pct(e.clear_frac)} of the sea clear` : "";
   let s = `Latest PACE satellite pass ${when}${clear}. Observed pixels only, no gap filling.`;
-  if (Array.isArray(e.newer_cloudy) && e.newer_cloudy.length) {
-    const newest = e.newer_cloudy[0] as { time?: unknown };
+  // `newer_skipped` (with how much of the sea the pass viewed at all); runs from before
+  // 2026-12-08 have `newer_cloudy`, which couldn't tell cloud from a pass that missed the area.
+  const skipped = Array.isArray(e.newer_skipped) ? e.newer_skipped : Array.isArray(e.newer_cloudy) ? e.newer_cloudy : [];
+  if (skipped.length) {
+    const newest = skipped[0] as { time?: unknown; viewed_frac?: unknown };
     const nt = typeof newest.time === "string" ? formatTime(new Date(newest.time)) : "?";
-    s += ` The newer pass at ${nt} was clouded over.`;
+    const v = newest.viewed_frac;
+    if (typeof v === "number" && v < MISSED_VIEWED_FRAC) {
+      s += ` The newer pass at ${nt} only clipped the edge of the area (${pct(v)} of the sea in view).`;
+    } else if (typeof v === "number") {
+      s += ` The newer pass at ${nt} was clouded over.`;
+    } else {
+      s += ` The newer pass at ${nt} saw no clear water.`;
+    }
   }
   return s;
 }

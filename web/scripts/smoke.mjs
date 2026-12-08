@@ -154,7 +154,7 @@ const manifest = {
         chl_obs_age_d: layerEntry("chl_obs_age_d", { data_date: "2026-12-01", filled_frac: 0.3, lookback_days: 7 }),
         chl_pass: layerEntry("chl_pass", {
           data_time: "2026-12-02T20:41:48Z", clear_frac: 0.6, range: [0.2, 12],
-          newer_cloudy: [{ time: "2026-12-03T20:36:48Z", clear_frac: 0.004 }],
+          newer_skipped: [{ time: "2026-12-03T20:36:48Z", clear_frac: 0.004, viewed_frac: 0.85 }],
         }),
         ssh_anom: layerEntry("ssh_anom", { data_date: "2026-12-03", range: [-0.03, 0.09], sla_regional_mean_m: 0.22 }),
       },

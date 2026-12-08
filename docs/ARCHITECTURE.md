@@ -114,7 +114,7 @@ Run folders are immutable → long cache TTL (1 year); re-running an hour writes
         "sst_24h_age": {"…": "same shape, units h"},
         "chl_gapfilled": {"status": "ok", "data_date": "2026-12-01", "…": "…"},
         "chl_obs_age_d": {"status": "ok", "filled_frac": 0.18, "unseen_frac": 0.001, "lookback_days": 7, "…": "…"},
-        "chl_pass": {"status": "ok", "data_time": "2026-12-06T20:41:48Z", "pass_start": "…", "granules": 2, "clear_frac": 0.13, "newer_cloudy": [{"time": "…", "clear_frac": 0.0}], "…": "…"},
+        "chl_pass": {"status": "ok", "data_time": "2026-12-06T20:41:48Z", "pass_start": "…", "granules": 2, "clear_frac": 0.13, "viewed_frac": 0.93, "newer_skipped": [{"time": "…", "clear_frac": 0.0, "viewed_frac": 0.0}], "…": "…"},
         "chl": {"status": "missing", "error": "TimeoutError: …"}
       }
     }
