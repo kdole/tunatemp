@@ -444,6 +444,53 @@ try {
   else console.log(`sea height: fit ${sshScale.min}…${sshScale.max} cm; tap readout: ${sshRead}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-ssh.png") });
 
+  // Live refresh (ADR-035): a newer run appears while the page is open. The view, layer and open
+  // readout stay; the new run's files load. Then, on an older run the user picked, it stays put.
+  if (!opts.live) {
+    const original = manifest.runs;
+    const runAt = (t) => {
+      const p = `runs/${t}/${t.replace(/[-:]/g, "").replace("Z", "0000Z")}/`;
+      return JSON.parse(JSON.stringify(original[0]).replaceAll(prefix, p).replaceAll(original[0].t, t));
+    };
+    const requested = [];
+    const onRequest = (r) => requested.push(r.url());
+    page.on("request", onRequest);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.wheel(0, -400);
+    await page.waitForTimeout(800);
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+    await page.locator(".readout").waitFor({ timeout: 10_000 }).catch(() => problems.push("refresh: no readout before"));
+    const popupAt = () => page.evaluate(() => document.querySelector(".maplibregl-popup")?.getAttribute("style") ?? null);
+    const before = await popupAt();
+
+    manifest.runs = [runAt("2026-12-03T15Z"), ...original];
+    manifest.generated = new Date().toISOString();
+    await page.evaluate(() => window.tunatempRefresh());
+    const sel = await page.evaluate(() => {
+      const r = document.getElementById("run");
+      return { value: r.value, n: r.options.length, text: r.selectedOptions[0]?.textContent ?? "" };
+    });
+    if (sel.value !== "0" || sel.n !== 2 || !sel.text.includes("(latest)")) problems.push(`refresh: run list ${JSON.stringify(sel)}`);
+    if (!requested.some((u) => u.includes("/runs/2026-12-03T15Z/"))) problems.push("refresh: new run's files not loaded");
+    if (!(await page.locator('input[name="layer"][value="ssh"]').isChecked())) problems.push("refresh: layer changed");
+    if (!(await page.locator("#status").evaluate((e) => e.classList.contains("updated")))) problems.push("refresh: no update highlight");
+    const after = await popupAt();
+    if (!after) problems.push("refresh: readout closed");
+    else if (after !== before) problems.push(`refresh: view moved (popup ${before} → ${after})`);
+
+    await page.locator("#run").selectOption("1"); // the 14Z run, on purpose
+    await page.waitForTimeout(300);
+    manifest.runs = [runAt("2026-12-03T16Z"), ...manifest.runs];
+    manifest.generated = new Date(Date.now() + 1000).toISOString();
+    await page.evaluate(() => window.tunatempRefresh());
+    const kept = await page.evaluate(() => document.getElementById("run").value);
+    const keptStatus = (await page.locator("#status").textContent()) ?? "";
+    if (kept !== "2" || !keptStatus.includes("(newest:")) problems.push(`refresh: older run not kept (index ${kept}; ${keptStatus})`);
+    else console.log(`live refresh: followed the new run; kept the picked older run (${keptStatus.split(" · ")[0]})`);
+    page.off("request", onRequest);
+    manifest.runs = original;
+  }
+
   // Chlorophyll tapped before the app's script has run: its options must show once it does.
   const early = await browser.newPage();
   let release;

@@ -30,6 +30,7 @@ import { effectiveRange, fitSignificant, parseChoice, serializeChoice, type Rang
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 import { formatCourse, formatNm, outbound, rhumb, type LonLat } from "./lib/measure";
 import { coverCamera } from "./lib/view";
+import { followRun } from "./lib/refresh";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -911,7 +912,8 @@ function updateStatus(): void {
   if (!run) return;
   const lines: string[] = [];
   const runTime = parseRunLabel(run.t);
-  lines.push(`Run ${formatTime(runTime)}`);
+  const newest = state.runIndex > 0 ? state.manifest?.runs[0] : null;
+  lines.push(`Run ${formatTime(runTime)}` + (newest ? ` (newest: ${formatTime(parseRunLabel(newest.t))})` : ""));
   const w = state.window;
   if (state.layer === "sst") {
     const e = okLayer(run, `sst_${w}h`);
@@ -1254,11 +1256,18 @@ function closePopup(): void {
 
 const TAP_TOLERANCE_PX = 14;
 
-map.on("click", async (ev) => {
+map.on("click", (ev) => {
   if (measure.on) return measureTap(ev);
+  void readoutAt(ev.lngLat, ev.point);
+});
+
+/** Open the tap readout at a point. With `refresh`, redo the open one in place (new data) and
+ * give up if the user has closed or moved it meanwhile. */
+async function readoutAt(lngLat: maplibregl.LngLat, point: maplibregl.Point, refresh = false): Promise<void> {
+  const before = popup;
   const run = currentRun();
   if (!run) return;
-  const { lng, lat } = ev.lngLat;
+  const { lng, lat } = lngLat;
   const w = state.window;
   const chlAge = chlAgeLayer(run);
   const names = [`sst_${w}h`, `sst_${w}h_age`, `sst_${w}h_source`, "chl_gapfilled", chlAge ?? "", "mur_bg", "ssh_anom", "chl_pass"];
@@ -1267,12 +1276,12 @@ map.on("click", async (ev) => {
     const r = grids[i];
     return r.status === "fulfilled" ? valueAt(r.value, lng, lat) : NaN;
   };
-  const cover = coverAt(ev.point);
+  const cover = coverAt(point);
   const [sst, age, src, chl, chlObsAge, mur, ssh, chlPass] = names.map((_, i) => (cover ? NaN : at(i)));
   const srcGrid = grids[2].status === "fulfilled" ? grids[2].value : null;
   const codes = (srcGrid?.header.codes ?? {}) as Record<string, string>;
 
-  const { x, y } = ev.point;
+  const { x, y } = point;
   const box: [[number, number], [number, number]] = [
     [x - TAP_TOLERANCE_PX, y - TAP_TOLERANCE_PX],
     [x + TAP_TOLERANCE_PX, y + TAP_TOLERANCE_PX],
@@ -1280,9 +1289,9 @@ map.on("click", async (ev) => {
   const near = map.getLayer("fronts") ? map.queryRenderedFeatures(box, { layers: ["fronts"] }) : [];
   const arrowLayers = CURRENT_TIERS.map((t) => t.id).filter((id) => map.getLayer(id));
   const arrows = state.currents !== "off" && arrowLayers.length ? map.queryRenderedFeatures(box, { layers: arrowLayers }) : [];
-  const arrow = nearest(arrows, ev.point);
+  const arrow = nearest(arrows, point);
   const markLayers = state.overlays.marks ? MARK_TAP_LAYERS.filter((id) => map.getLayer(id)) : [];
-  const mark = nearest(markLayers.length ? map.queryRenderedFeatures(box, { layers: markLayers }) : [], ev.point);
+  const mark = nearest(markLayers.length ? map.queryRenderedFeatures(box, { layers: markLayers }) : [], point);
 
   const div = document.createElement("div");
   div.className = "readout";
@@ -1353,9 +1362,10 @@ map.on("click", async (ev) => {
     const obs = formatChlObs(chlObsAge, e?.data_date as string | undefined, typeof lookback === "number" ? lookback : null);
     line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(daily map, ${obs})</span>` : ""}`);
   }
+  if (refresh && (popup === null || popup !== before)) return;
   closePopup();
-  popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(ev.lngLat).setDOMContent(div).addTo(map);
-});
+  popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat(lngLat).setDOMContent(div).addTo(map);
+}
 
 /** The point feature closest to the tap, in screen pixels. */
 function nearest(features: maplibregl.MapGeoJSONFeature[], at: maplibregl.Point): maplibregl.MapGeoJSONFeature | null {
@@ -1385,14 +1395,70 @@ async function start(): Promise<void> {
     el.status.textContent = "No data published yet.";
     return;
   }
-  const age = Date.now() - new Date(m.generated).getTime();
-  if (age > STALE_MS) {
-    el.banner.textContent = `Data last updated ${formatAgo(age)}. The pipeline may be stalled.`;
-    el.banner.hidden = false;
-  }
+  updateBanner(m);
   fillRuns();
   await show();
 }
+
+function updateBanner(m: Manifest): void {
+  const age = Date.now() - new Date(m.generated).getTime();
+  el.banner.hidden = age <= STALE_MS;
+  if (!el.banner.hidden) el.banner.textContent = `Data last updated ${formatAgo(age)}. The pipeline may be stalled.`;
+}
+
+// --- Live refresh (ADR-035) ------------------------------------------------------------------------
+// A page left open picks up new runs without a reload: the map view, settings, the run the user
+// picked and an open readout are kept. Checked when the tab comes back into view and every few
+// minutes while visible (background tabs don't poll).
+
+const REFRESH_MS = 5 * 60_000;
+let lastCheck = Date.now();
+let checking = false;
+
+async function checkForUpdate(): Promise<void> {
+  const old = state.manifest;
+  if (checking || document.hidden || !old) return;
+  checking = true;
+  lastCheck = Date.now();
+  try {
+    const m = await fetchManifest(DATA_BASE);
+    updateBanner(m);
+    if (m.generated === old.generated || state.manifest !== old) return;
+    const { index, changed } = followRun(old, state.runIndex, m);
+    state.manifest = m;
+    state.runIndex = Math.max(0, Math.min(m.runs.length - 1, index));
+    if (!m.runs.length) {
+      el.run.replaceChildren();
+      el.status.textContent = "No data published yet.";
+      return;
+    }
+    fillRuns();
+    if (!changed) return updateStatus(); // only the list moved (e.g. "newest: …" on an older run)
+    await show();
+    flashStatus();
+    const open = popup;
+    if (open && !measure.on) await readoutAt(open.getLngLat(), map.project(open.getLngLat()), true);
+  } catch (e) {
+    console.warn("refresh failed (will retry):", e); // keep showing what we have
+  } finally {
+    checking = false;
+  }
+}
+
+function flashStatus(): void {
+  el.status.classList.remove("updated");
+  void el.status.offsetWidth; // restart the animation
+  el.status.classList.add("updated");
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void checkForUpdate();
+});
+setInterval(() => {
+  if (Date.now() - lastCheck >= REFRESH_MS) void checkForUpdate();
+}, 30_000);
+// For the smoke test: check now, as if the tab had just come back into view.
+(window as unknown as { tunatempRefresh?: () => Promise<void> }).tunatempRefresh = checkForUpdate;
 
 void loadStatic().then(showStatic);
 

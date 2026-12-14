@@ -155,4 +155,4 @@ CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.co
 - Carry-forward (ADR-024): a non-SST group that still fails reuses its layers from the newest earlier run (including an earlier publish of the same hour) if that is at most `run.carry_forward_h[group]` hours older. The app adds "from the … run; this hour's download failed".
 - Diagnostics: every failure is logged with its URL and underlying cause (`util.describe_error`); the run prints a per-group summary table, appends it to the Actions job summary (`$GITHUB_STEP_SUMMARY`), and stores `info` (`duration_s`, per-group status/seconds, `ci_run` link to the Actions log) on the manifest run entry.
 - A run publishes if at least one SST layer succeeded; otherwise it exits non-zero (Actions emails on failure).
-- Frontend shows a staleness banner when `generated` is older than 12 h.
+- Frontend shows a staleness banner when `generated` is older than 12 h. An open page re-checks the manifest on return to the tab and every 5 min while visible, and follows new runs without moving the map (ADR-035).

@@ -139,6 +139,19 @@ button.icon {
   line-height: 1.4;
 }
 
+/* New data arrived while the page was open (live refresh): a brief highlight. */
+.status.updated {
+  animation: status-updated 2.5s ease-out;
+}
+@keyframes status-updated {
+  from {
+    background: #fff3b0;
+  }
+  to {
+    background: transparent;
+  }
+}
+
 .hint {
   margin: 4px 0 0;
   font-size: 12px;
