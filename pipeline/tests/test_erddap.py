@@ -153,14 +153,89 @@ def test_host_marked_down_after_repeated_connect_failures():
         raise httpx.ConnectTimeout("timed out", request=req)
 
     client = _mock_client(handler)
-    with pytest.raises(httpx.ConnectTimeout):
+    with pytest.raises(NoRetry, match="example.org failed 3 requests in a row"):
         with_retries(
-            lambda: erddap.fetch_info(SERVER, "goes_west", client), attempts=3, sleep=lambda s: None
+            lambda: erddap.fetch_info(SERVER, "goes_west", client), attempts=5, sleep=lambda s: None
         )
     assert len(calls) == erddap.HOST_DOWN_AFTER
     with pytest.raises(NoRetry, match="failed 3 requests in a row"):
         erddap.fetch_info(SERVER, "ucsdHfrW6", client)
     assert len(calls) == erddap.HOST_DOWN_AFTER
+    erddap.reset_hosts()
+
+
+def test_redirect_to_a_down_host_fails_at_once():
+    # upwell answers griddap with a 302 to CoastWatch (2026-12-14); with CoastWatch down, the
+    # fallback must not wait out a CoastWatch connect timeout on every attempt.
+    import httpx
+
+    from tunatemp.util import NoRetry
+
+    erddap.reset_hosts()
+    erddap._hosts["coastwatch.example"] = erddap._Host(down="failed 3 requests in a row")
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.host)
+        return httpx.Response(302, headers={"location": "https://coastwatch.example/erddap/x"})
+
+    with pytest.raises(NoRetry, match="skipped d: coastwatch.example failed 3"):
+        erddap._get(_mock_client(handler), "https://upwell.example/erddap/x", "d")
+    assert calls == ["upwell.example"]
+    erddap.reset_hosts()
+
+
+def test_redirect_is_followed_and_failures_count_against_the_target():
+    import httpx
+
+    from tunatemp.util import NoRetry
+
+    erddap.reset_hosts()
+
+    def handler(req):
+        if req.url.host == "upwell.example":
+            return httpx.Response(302, headers={"location": "https://coastwatch.example/erddap/x"})
+        if req.url.path == "/erddap/x":
+            raise httpx.ConnectTimeout("timed out", request=req)
+        return httpx.Response(200, text="ok")
+
+    client = _mock_client(handler)
+    for i in range(erddap.HOST_DOWN_AFTER):
+        last = i == erddap.HOST_DOWN_AFTER - 1
+        with pytest.raises(NoRetry if last else httpx.ConnectTimeout):
+            erddap._get(client, "https://upwell.example/erddap/x", "d")
+    assert erddap._hosts["coastwatch.example"].down
+    assert not erddap._hosts["upwell.example"].down
+
+    erddap.reset_hosts()
+    hops = iter(["/b", "/c"])
+
+    def chain(req):
+        if req.url.path in ("/a", "/b"):
+            return httpx.Response(302, headers={"location": next(hops)})
+        return httpx.Response(200, text="done")
+
+    r = erddap._get(_mock_client(chain), "https://upwell.example/a", "d")
+    assert r.text == "done" and r.url.path == "/c"
+    erddap.reset_hosts()
+
+
+def test_403_after_a_redirect_marks_the_target_down():
+    import httpx
+
+    from tunatemp.util import NoRetry
+
+    erddap.reset_hosts()
+
+    def handler(req):
+        if req.url.host == "upwell.example":
+            return httpx.Response(302, headers={"location": "https://coastwatch.example/erddap/x"})
+        return httpx.Response(403, text="blacklist")
+
+    with pytest.raises(NoRetry):
+        erddap._get(_mock_client(handler), "https://upwell.example/erddap/x", "d")
+    assert erddap._hosts["coastwatch.example"].down
+    assert not erddap._hosts["upwell.example"].down
     erddap.reset_hosts()
 
 

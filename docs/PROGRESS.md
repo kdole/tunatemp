@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-13 (live refresh)_
+_Last updated: 2026-12-14 (MUR gives up sooner)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,8 @@ _Last updated: 2026-12-13 (live refresh)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **MUR gives up sooner (2026-12-14, ADR-036, pushed).** MUR was carried in 12 of 47 runs, ~88 s each time, because upwell answers MUR data requests with a 302 to CoastWatch and the redirect skipped our host-down check. Redirects now go through the check, and the failure that marks a host down stops retries. Measured locally with CoastWatch down: 0.2 s after SST (was ~88 s); 56 s when MUR is first (was 86 s). +3 tests (pipeline 147). Next: check `tunatemp health` around 2026-12-16: MUR runs that are carried should take < 2 s.
+- Buoys and parallel groups considered (2026-12-14), not done: NDBC publishes buoy rows about hourly, 30–90 min late, so a separate buoy run would gain ≤ 30 min; running groups in parallel would save about 20 s on a typical run (published ~11 min after the hour, nearly all of it waiting for the :10 start) and would hit CoastWatch with concurrent requests.
 - **Live refresh (2026-12-13, ADR-035). Deployed 2026-12-13 (8910e53): CI + Pages ok, live bundle has it.** An open page re-fetches the manifest when the tab comes back into view and every 5 min while visible; on the latest run it shows the new run in place (map view, settings and an open tap readout kept; status flashes), on an older run picked on purpose it stays there with "(newest: …)" in the status; the stale banner is re-checked. `lib/refresh.ts` `followRun` (+6 tests, web 50); hermetic smoke adds a newer run mid-session and checks run list, new files loaded, layer and readout position unchanged, then that a picked older run is kept. Next: after deploy, leave a phone tab open across an hourly run and check it updates on return.
 - **Layer tapped before the app loaded (fixed 2026-12-13, pushed).** The panel is drawn before `main.ts` runs, so tapping Chlorophyll (or Altimetry) during load checked the radio with no change event: the map stayed on Temp, the 24/72 h options showed and Daily/Latest pass stayed hidden. `main.ts` now adopts the checked layer at startup (`syncLayerControls`). The hermetic smoke test holds back the app script, taps Chlorophyll, and checks the options (fails without the fix).
 - **Fit cut off its ends (fixed 2026-12-13, ADR-034).** Chlorophyll's Fit rounded to 2 significant digits *to the nearest* (`toPrecision`), so e.g. 2.34 → 2.3 clipped the top. Now `fitSignificant` (`web/src/lib/scale.ts`, +2 tests, web 44) rounds the low end down and the high end up (SST and sea height already rounded outward). The manifest `range` is now the 1st–99th percentile (was 2nd–98th; Krishna's choice), from the next hourly run; older runs keep their ranges.

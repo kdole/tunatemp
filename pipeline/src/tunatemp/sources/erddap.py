@@ -120,7 +120,7 @@ def _client() -> httpx.Client:
     return httpx.Client(
         timeout=TIMEOUT,
         headers={"User-Agent": USER_AGENT},
-        follow_redirects=True,
+        follow_redirects=False,  # _get follows them, checking each host
         transport=httpx.HTTPTransport(local_address="0.0.0.0"),
     )
 
@@ -129,31 +129,53 @@ def reset_hosts() -> None:
     _hosts.clear()
 
 
+MAX_REDIRECTS = 5
+
+
 def _get(client: httpx.Client, url: str, what: str) -> httpx.Response:
-    """GET with the host health check above; raises like `check` on HTTP errors."""
-    host = httpx.URL(url).host
-    h = _hosts.setdefault(host, _Host())
-    if h.down:
-        raise NoRetry(f"skipped {what}: {host} {h.down}")
-    try:
-        r = client.get(url)
-    except httpx.TransportError as e:
-        h.fails += 1
-        if h.fails >= HOST_DOWN_AFTER:
-            h.down = f"failed {h.fails} requests in a row this run ({describe_error(e, 300)})"
-        raise
-    h.fails = 0
+    """GET with the host health check above; raises like `check` on HTTP errors.
+
+    Redirects are followed here, not by httpx, so each hop gets the check: upwell answers
+    griddap requests with a 302 to CoastWatch (2026-12-14), and with CoastWatch down the
+    "fallback" used to wait out a CoastWatch connect timeout on every attempt (~90 s per run).
+    """
+    for _ in range(MAX_REDIRECTS + 1):
+        r = _get_one(client, url, what)
+        if not (r.is_redirect and "location" in r.headers):
+            break
+        url = str(r.url.join(r.headers["location"]))
+    else:
+        raise NoRetry(f"{what}: more than {MAX_REDIRECTS} redirects [GET {url}]")
     try:
         check(r, what)
     except httpx.HTTPStatusError as e:
         if r.status_code == 403:
-            h.down = f"refused us with 403 ({e})"[:400]
+            _hosts[r.url.host].down = f"refused us with 403 ({e})"[:400]
             raise NoRetry(f"{e} [GET {url}]") from e
         if r.status_code == 404 and "unknown datasetid" in r.text.lower():
             # The dataset is being reloaded on this server (ucsdHfrW6, 2026-12-04 10Z and 21Z);
             # retrying in 10–30 s didn't help. Another server is the way out.
             raise NoRetry(f"{e} [GET {url}]") from e
         raise
+    return r
+
+
+def _get_one(client: httpx.Client, url: str, what: str) -> httpx.Response:
+    """One request, no redirects, counted against its host's health."""
+    host = httpx.URL(url).host
+    h = _hosts.setdefault(host, _Host())
+    if h.down:
+        raise NoRetry(f"skipped {what}: {host} {h.down}")
+    try:
+        r = client.get(url, follow_redirects=False)
+    except httpx.TransportError as e:
+        h.fails += 1
+        if h.fails >= HOST_DOWN_AFTER:
+            h.down = f"failed {h.fails} requests in a row this run ({describe_error(e, 300)})"
+            # Retrying would only be skipped too: say so now instead of after the backoff.
+            raise NoRetry(f"{host} {h.down}") from e
+        raise
+    h.fails = 0
     return r
 
 
