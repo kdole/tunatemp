@@ -443,6 +443,25 @@ try {
   if (!/Sea height [+−0-9]+ cm/.test(sshRead ?? "")) problems.push(`no sea height in readout: ${sshRead}`);
   else console.log(`sea height: fit ${sshScale.min}…${sshScale.max} cm; tap readout: ${sshRead}`);
   if (opts.screenshot) await page.screenshot({ path: opts.screenshot.replace(/(\.png)?$/, "-ssh.png") });
+
+  // Chlorophyll tapped before the app's script has run: its options must show once it does.
+  const early = await browser.newPage();
+  let release;
+  const gate = new Promise((r) => (release = r));
+  await early.route((url) => url.origin !== origin, (route) => route.abort("blockedbyclient"));
+  await early.route(/\/assets\/.*\.js$/, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await early.goto(base, { waitUntil: "commit" });
+  await early.locator('input[name="layer"][value="chl"]').check({ timeout: TIMEOUT_MS });
+  release();
+  await early.waitForFunction(() => document.getElementById("window").classList.contains("hidden"), null, { timeout: TIMEOUT_MS })
+    .catch(() => problems.push("early Chlorophyll tap: Temp options still shown"));
+  if (await early.locator("#chlmode").evaluate((e) => e.classList.contains("hidden"))) {
+    problems.push("early Chlorophyll tap: Chlorophyll options hidden");
+  }
+  await early.close();
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));

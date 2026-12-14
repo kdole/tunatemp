@@ -196,6 +196,15 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name="chl
   input.checked = input.value === state.chlMode;
 }
 el.currents.value = state.currents;
+// A layer tapped before this script ran (the panel is drawn first) has no change event: adopt it.
+state.layer = (document.querySelector<HTMLInputElement>('input[name="layer"]:checked')?.value ?? "sst") as LayerKey;
+syncLayerControls();
+
+/** Show the options of the selected layer only (24/72 h for Temp, Daily/Latest pass for Chlorophyll). */
+function syncLayerControls(): void {
+  el.window.classList.toggle("hidden", state.layer !== "sst");
+  el.chlmode.classList.toggle("hidden", state.layer !== "chl");
+}
 
 // --- Map ---------------------------------------------------------------------------------------
 
@@ -800,8 +809,7 @@ async function show(): Promise<void> {
   syncScales(run);
   updateStatus();
   updateLegend();
-  el.window.classList.toggle("hidden", state.layer !== "sst");
-  el.chlmode.classList.toggle("hidden", state.layer !== "chl");
+  syncLayerControls();
   if (!run) return;
 
   const w = state.window;

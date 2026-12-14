@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-13 (chlorophyll Fit rounds outward)_
+_Last updated: 2026-12-13 (early layer tap fixed)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-13 (chlorophyll Fit rounds outward)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Layer tapped before the app loaded (fixed 2026-12-13, pushed).** The panel is drawn before `main.ts` runs, so tapping Chlorophyll (or Altimetry) during load checked the radio with no change event: the map stayed on Temp, the 24/72 h options showed and Daily/Latest pass stayed hidden. `main.ts` now adopts the checked layer at startup (`syncLayerControls`). The hermetic smoke test holds back the app script, taps Chlorophyll, and checks the options (fails without the fix).
 - **Fit cut off its ends (fixed 2026-12-13, ADR-034).** Chlorophyll's Fit rounded to 2 significant digits *to the nearest* (`toPrecision`), so e.g. 2.34 → 2.3 clipped the top. Now `fitSignificant` (`web/src/lib/scale.ts`, +2 tests, web 44) rounds the low end down and the high end up (SST and sea height already rounded outward). The manifest `range` is now the 1st–99th percentile (was 2nd–98th; Krishna's choice), from the next hourly run; older runs keep their ranges.
 - **Latest-pass chlorophyll (2026-12-07, ADR-033). Deployed 2026-12-07 (358a7f5): CI + Pages ok; manual Actions run 22:29Z published `chl_pass` (6 granules downloaded, 6 s); live smoke passes.** Prompted by a user asking why chlorophyll only changes once a day. Measured catalogue latency over the bbox: PACE L2 NRT 3.1 h, VIIRS L2 OC NRT ~8 h, OLCI via OB.DAAC ~25 h, CMEMS L4 ~1.3–1.6 d (data-sources.md).
   - Pipeline: new group `chlpass` → `chl_pass` (newest PACE OCI overpass, observed pixels only, OB.DAAC standard L3 flag mask, nearest-pixel gridding within 0.75 × pixel spacing, granules of one overpass averaged, newer < 2 %-clear passes skipped and listed as `newer_cloudy`). Numerics `chlpass.py`, I/O + R2 granule cache `sources/pace.py`, config `chlorophyll.pass`, carry-forward 24 h. +9 tests (pipeline 143).
