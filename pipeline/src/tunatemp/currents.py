@@ -6,6 +6,7 @@ latitude ascending. NaN = no total vector for that cell and hour.
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +22,7 @@ class CurrentParams:
     mean_hours: int = 25
     mean_min_hours: int = 18  # a 25 h mean needs at least this many hours at the cell
     newest_min_frac: float = 0.6  # newest hour must hold this share of the median vector count
+    max_age_h: float = 12.0  # a newest hour older than this (before the run) = feed stalled
 
     @classmethod
     def from_config(cls, raw: dict[str, Any]) -> CurrentParams:
@@ -32,7 +34,15 @@ class CurrentParams:
             mean_hours=int(c.get("mean_hours", cls.mean_hours)),
             mean_min_hours=int(c.get("mean_min_hours", cls.mean_min_hours)),
             newest_min_frac=float(c.get("newest_min_frac", cls.newest_min_frac)),
+            max_age_h=float(c.get("max_age_h", cls.max_age_h)),
         )
+
+    @property
+    def fetch_hours(self) -> int:
+        """Hours to fetch before the run: a full mean window behind a newest hour as old as
+        `max_age_h` (fetching only `mean_hours + 6` thinned the mean as the feed fell behind, and
+        emptied it 2026-12-13 19Z, 14 h into an HFRNet outage)."""
+        return self.mean_hours + math.ceil(self.max_age_h) + 1
 
 
 def newest_full_hour(counts: np.ndarray, min_frac: float) -> int:

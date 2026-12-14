@@ -61,6 +61,7 @@ currents:
   mean_hours: 25 # tidal mean window
   mean_min_hours: 18 # a cell needs this many of the 25 hours for the mean
   newest_min_frac: 0.6 # the "latest hour" is the newest with ≥ this × the window's median vector count (NDBC serves hours while sites are still reporting)
+  max_age_h: 12 # newest hour older than this before the run = feed stalled: the group fails (normal lag 4–6 h; ADR-038)
 
 chlorophyll:
   # CMEMS gap-free L4 flags each cell as observed or interpolated per day. The app marks filled

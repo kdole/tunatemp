@@ -253,3 +253,53 @@ def test_hfr_hours_reports_both_sources(monkeypatch, ndbc_err, erddap_err, expec
     with pytest.raises(expect, match="dods.ndbc.noaa.gov") as ei:
         layers._hfr_hours(_ctx(), 31)
     assert isinstance(ei.value, NoRetry) == (expect is NoRetry)
+
+
+def _hfr_lagging(ctx: Context, lag_h: int):
+    """`_hfr_hours` stand-in: hourly uniform currents on a 6×6 grid, newest hour `lag_h` before
+    the run, cut to the requested window like the real sources."""
+
+    def fake(c, hours):
+        at = np.datetime64(ctx.at.replace(tzinfo=None), "ns")
+        t = at - np.arange(60)[::-1] * np.timedelta64(1, "h")
+        t = t[(t > at - np.timedelta64(hours, "h")) & (t <= at - np.timedelta64(lag_h, "h"))]
+        shape = (t.size, 6, 6)
+        ds = xr.Dataset(
+            {
+                "water_u": (("time", "latitude", "longitude"), np.full(shape, 0.2)),
+                "water_v": (("time", "latitude", "longitude"), np.full(shape, 0.1)),
+            },
+            coords={
+                "time": t,
+                "latitude": 37.0 + 0.06 * np.arange(6),
+                "longitude": -123.0 + 0.06 * np.arange(6),
+            },
+        )
+        return ds, "fake", ctx.at - timedelta(hours=hours), ctx.at
+
+    return fake
+
+
+def _no_mask(*a):
+    raise RuntimeError("no mask in tests")
+
+
+def test_hf_radar_mean_stays_full_when_the_feed_lags(monkeypatch):
+    # 10 h behind (fetching 31 h used to leave 21 of the 25 hours; at 14 h, none passed).
+    ctx = _ctx()
+    monkeypatch.setattr(layers, "_hfr_hours", _hfr_lagging(ctx, 10))
+    monkeypatch.setattr(layers, "open_sea_mask", _no_mask)
+    out = {v.name: v.meta for v in layers.hf_radar_currents(ctx)}
+    m = out["currents_hfr_25h"]
+    assert m["hours_in_window"] == 25 and m["features"] > 0
+    assert m["data_time"] == "2026-12-04T18:00:00Z"
+
+
+def test_hf_radar_stalled_feed_fails_without_retries(monkeypatch):
+    from tunatemp.util import NoRetry
+
+    ctx = _ctx()
+    monkeypatch.setattr(layers, "_hfr_hours", _hfr_lagging(ctx, 20))
+    monkeypatch.setattr(layers, "open_sea_mask", _no_mask)
+    with pytest.raises(NoRetry, match=r"stalled: newest hour 2026-12-04T08:00:00Z is 20 h"):
+        layers.hf_radar_currents(ctx)

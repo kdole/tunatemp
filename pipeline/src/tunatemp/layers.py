@@ -541,7 +541,7 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     from tunatemp import currents as cu
 
     p = cu.CurrentParams.from_config(ctx.cfg.raw)
-    ds, server, start, end = _hfr_hours(ctx, p.mean_hours + 6)
+    ds, server, start, end = _hfr_hours(ctx, p.fetch_hours)
     # ERDDAP snaps range ends to the nearest timestep: keep only hours in the window.
     t = ds.time.values
     ds = ds.sel(time=(t > _naive(start)) & (t <= _naive(end)))
@@ -555,13 +555,21 @@ def hf_radar_currents(ctx: Context) -> list[Vector]:
     counts = np.isfinite(u).reshape(u.shape[0], -1).sum(axis=1)
     k = cu.newest_full_hour(counts, p.newest_min_frac)
     if k < 0:
-        raise RuntimeError(f"no HF radar vectors in the {p.mean_hours + 6} h before {iso(end)}")
+        raise RuntimeError(f"no HF radar vectors in the {p.fetch_hours} h before {iso(end)}")
+    newest = ds.time.values[k]
+    age_h = (_naive(ctx.at) - newest) / np.timedelta64(1, "h")
+    if age_h > p.max_age_h:
+        # Stale, not broken: retrying won't help. Failing lets carry-forward and the app say so,
+        # instead of publishing day-old arrows as "the latest hour" (2026-12-13 HFRNet outage).
+        raise NoRetry(
+            f"HF radar feed stalled: newest hour {iso(newest)} is {age_h:.0f} h before the run "
+            f"(limit currents.max_age_h = {p.max_age_h:g})"
+        )
     if k < len(counts) - 1:
         log(
             f"currents: newest hours still filling in (vectors {counts[k + 1 :].tolist()}); "
             f"latest hour is {iso(ds.time.values[k])} ({int(counts[k])} vectors)"
         )
-    newest = ds.time.values[k]
     in_mean = (ds.time.values > newest - np.timedelta64(p.mean_hours, "h")) & (
         ds.time.values <= newest
     )

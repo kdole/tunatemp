@@ -28,6 +28,11 @@ def test_short_reason():
     assert short_reason("ERDDAP 403 ... blacklist ...") == "IP blacklisted"
     assert short_reason("HTTP 503 from x") == "HTTP 503"
     assert short_reason(None) == "?"
+    stalled = (
+        "NoRetry: HF radar feed stalled: newest hour 2026-12-13T05:00:00Z is 25 h before the run "
+        "(limit currents.max_age_h = 12)"
+    )
+    assert short_reason(stalled) == "feed stalled (newest 25 h old)"
 
 
 def test_group_status_without_info_uses_layer_entries():

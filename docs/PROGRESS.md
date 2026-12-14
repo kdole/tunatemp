@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-14 (faster first view)_
+_Last updated: 2026-12-14 (HF radar stall handling)_
 
 ## Done
 - Hourly scheduling (2026-12-04): GitHub's `schedule:` never fired in 14 h, so the Phase 6 Cloudflare Worker `tunatemp-dispatch` (cron `10 * * * *`) is deployed and starts `pipeline.yml` via `workflow_dispatch`; the GitHub schedule is removed (ADR-006).
@@ -21,6 +21,7 @@ _Last updated: 2026-12-14 (faster first view)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **HF radar stall (2026-12-14, ADR-038, pushed).** The 25 h currents had 0 arrows since the 2026-12-13 19Z run: HFRNet stopped updating after 12-13 06Z (NDBC, ERDDAPs and UCSD all stale or down), and our 31 h fetch cut the mean to < 18 hours. Now: 38 h fetch (full mean behind any accepted hour), and `currents.max_age_h: 12` fails the group with "HF radar feed stalled …" (NoRetry), so the app says why instead of drawing nothing; `health` shows "feed stalled (newest N h old)". +3 tests (pipeline 150). Local run on live data: fails in 3 s with the stall message. Next: when HFRNet comes back, confirm `currents_hfr_25h` has ~2,000+ features and `hours_in_window` 25.
 - **Faster first view (2026-12-14, ADR-037, pushed).** Pipeline writes `latest.json` (newest run only); `index.html` starts it before the bundle; the full `manifest.json` loads after the first draw. Grid header and data are fetched together; MUR comes after SST; our layers go on at `style.load`, not `load`. Measured (old vs new build, live data via a local proxy, median of 5): SST drawn 7.57 → 3.56 s at 1.6 Mbit/s + 150 ms, 1.30 → 0.46 s unthrottled. Smoke test checks the latest.json → full list order; +1 pipeline test. Until the first pipeline run after the push writes `latest.json`, the app falls back to `manifest.json`. Next options if wanted: simplify `land.geojson` (788 KB raw, 207 KB gzip, loaded on first view by a MapLibre worker).
 - **MUR gives up sooner (2026-12-14, ADR-036, pushed).** MUR was carried in 12 of 47 runs, ~88 s each time, because upwell answers MUR data requests with a 302 to CoastWatch and the redirect skipped our host-down check. Redirects now go through the check, and the failure that marks a host down stops retries. Measured locally with CoastWatch down: 0.2 s after SST (was ~88 s); 56 s when MUR is first (was 86 s). +3 tests (pipeline 147). Next: check `tunatemp health` around 2026-12-16: MUR runs that are carried should take < 2 s.
 - Buoys and parallel groups considered (2026-12-14), not done: NDBC publishes buoy rows about hourly, 30–90 min late, so a separate buoy run would gain ≤ 30 min; running groups in parallel would save about 20 s on a typical run (published ~11 min after the hour, nearly all of it waiting for the :10 start) and would hit CoastWatch with concurrent requests.

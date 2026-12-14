@@ -63,6 +63,7 @@ def group_status(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 _REASONS = [
+    (r"feed stalled: newest hour \S+ is (\d+) h", r"feed stalled (newest \1 h old)"),
     (r"Currently unknown datasetID", "dataset unknown (reloading)"),
     (r"blacklist", "IP blacklisted"),
     (r"time limit|timed out|[Tt]imeout", "timeout"),
