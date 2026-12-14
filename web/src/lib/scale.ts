@@ -30,3 +30,17 @@ export function effectiveRange(c: ScaleChoice, fitted: Range | null, fixed: Rang
   if (c.mode === "fixed") return c.range;
   return fitted ?? fixed;
 }
+
+/** Round `x` to `digits` significant digits, down (`floor`) or up (`ceil`). */
+function roundSig(x: number, digits: number, dir: "floor" | "ceil"): number {
+  if (x === 0 || !Number.isFinite(x)) return x;
+  const step = 10 ** (Math.floor(Math.log10(Math.abs(x))) - digits + 1);
+  const q = x / step;
+  const n = Math.abs(q - Math.round(q)) < 1e-9 ? Math.round(q) : Math[dir](q); // 0.46/0.01 = 46.000…1
+  return Number((n * step).toPrecision(12)); // drop float noise like 0.47000000000000003
+}
+
+/** A fitted range rounded outward to `digits` significant digits, so it never cuts off the ends. */
+export function fitSignificant(lo: number, hi: number, digits = 2): Range {
+  return [roundSig(lo, digits, "floor"), roundSig(hi, digits, "ceil")];
+}

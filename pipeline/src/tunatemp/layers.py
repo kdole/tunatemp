@@ -78,14 +78,14 @@ def iso(t: datetime | np.datetime64) -> str:
 
 
 def stats(values: np.ndarray, sea: np.ndarray | None) -> dict[str, Any]:
-    """clear_frac over open sea, and the 2nd–98th percentile range there (for default colours)."""
+    """clear_frac over open sea, and the 1st–99th percentile range there (for default colours)."""
     if sea is None or not sea.any():
         return {}
     v = values[sea]
     ok = np.isfinite(v)
     out: dict[str, Any] = {"clear_frac": round(float(ok.mean()), 3)}
     if ok.any():
-        lo, hi = np.percentile(v[ok], [2, 98])
+        lo, hi = np.percentile(v[ok], [1, 99])
         out["range"] = [round(float(lo), 3), round(float(hi), 3)]
     return out
 

@@ -26,7 +26,7 @@ import {
 } from "./lib/format";
 import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
-import { effectiveRange, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
+import { effectiveRange, fitSignificant, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 import { formatCourse, formatNm, outbound, rhumb, type LonLat } from "./lib/measure";
 import { coverCamera } from "./lib/view";
@@ -92,7 +92,7 @@ const LAYERS: Record<LayerKey, LayerDef> = {
     toDisplay: (v) => v,
     fixedRange: __DISPLAY__.chl_range_mg_m3,
     defaultChoice: { mode: "fixed", range: __DISPLAY__.chl_range_mg_m3 },
-    fit: (lo, hi) => [Number(lo.toPrecision(2)), Number(hi.toPrecision(2))],
+    fit: (lo, hi) => fitSignificant(lo, hi), // outward, so the fitted ends stay inside the range
   },
   ssh: {
     grid: () => "ssh_anom",
@@ -166,7 +166,7 @@ function scaleChoice(key: LayerKey): ScaleChoice {
   return parseChoice(localStorage.getItem(`scale.${key}`), LAYERS[key].defaultChoice);
 }
 
-/** The run's 2nd–98th percentile (from the manifest), rounded, in display units. */
+/** The run's 1st–99th percentile (from the manifest), rounded, in display units. */
 function fittedRange(key: LayerKey, run: Run | null): Range | null {
   const d = LAYERS[key];
   const r = run ? okLayer(run, d.grid(state.window))?.range : undefined;

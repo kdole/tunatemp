@@ -12,6 +12,12 @@ def test_stats_over_sea_only():
     assert stats(v, None) == {}
 
 
+def test_stats_range_is_1st_to_99th_percentile():
+    v = np.arange(101, dtype=float)[None, :]  # 0..100: pct p is p
+    s = stats(v, np.ones_like(v, dtype=bool))
+    assert s["range"] == [1.0, 99.0]
+
+
 def test_days_since_observed():
     import numpy as np
 
