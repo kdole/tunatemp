@@ -71,11 +71,12 @@ Each run has a **run timestamp** `T` (UTC, rounded to the hour). Steps:
 6. **Render**
    - **Value grids** for every scalar layer, on the display grid: int16 scaled binary + JSON header (scale, offset, nodata, bbox, mercator row edges), stored gzip-encoded (ADR-007, ADR-010). The client colors them and reads tapped values from the same file.
    - Vector layers (fronts, isotherms, currents) → GeoJSON (small for one region). Vector PMTiles/tippecanoe only if a layer gets too big.
-7. **Publish** — upload to `runs/<T>/...`, then overwrite `manifest.json` (last, atomically) so clients never see a half-finished run.
+7. **Publish** — upload to `runs/<T>/...`, then overwrite `manifest.json` (last, atomically) so clients never see a half-finished run, then `latest.json` (the same manifest with only the newest run, ADR-037).
 
 ### R2 key layout
 ```
-manifest.json                         # small, short cache TTL (60s)
+manifest.json                         # every run (~2 MB raw, ~85 KB brotli), short cache TTL (60s)
+latest.json                           # manifest.json with only runs[0] (~10 KB, ~2 KB brotli), 60s; the app opens on it (ADR-037)
 runs/2026-12-02T15Z/20261202T151034Z/  # <data hour>/<upload time>: a re-run gets a new folder
   sst_24h.grid.bin  sst_24h.grid.json      # .bin uploaded with Content-Encoding: gzip
   sst_24h_age.grid.*  sst_24h_source.grid.*  sst_72h.grid.* ...  mur_bg.grid.*
@@ -125,7 +126,7 @@ Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead 
 
 ## Frontend
 - MapLibre GL JS, plain TypeScript, Vite build. (`pmtiles` only if the base map uses it.)
-- Loads `manifest.json` → builds the layer list; time picker over `runs[]`.
+- Loads `latest.json` (started by an inline script in `index.html` before the bundle) → draws the newest run; then loads `manifest.json` for the time picker over `runs[]` (ADR-037). Falls back to `manifest.json` if `latest.json` is missing.
 - Scalar layers: fetch the value grid → color it into a canvas with the current color ramp → MapLibre `image`/`canvas` source over the bbox. Moving the min/max stops just re-colors it.
 - Tap → look up the same grid → shows the °F reading, the data age and the source.
 - The map is a flat, north-up chart: tilt and rotation are disabled (no compass control); pan, zoom and geolocate only.

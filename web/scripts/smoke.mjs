@@ -164,6 +164,9 @@ const manifest = {
 function fixture(url) {
   const path = new URL(url).pathname.slice(1);
   if (path === "manifest.json") return { contentType: "application/json", body: JSON.stringify(manifest) };
+  if (path === "latest.json") {
+    return { contentType: "application/json", body: JSON.stringify({ ...manifest, runs: manifest.runs.slice(0, 1) }) };
+  }
   const v = /([a-z0-9_]+)\.geojson$/.exec(path);
   if (v && vectors[v[1]]) return { contentType: "application/geo+json", body: JSON.stringify(vectors[v[1]]) };
   const m = /([a-z0-9_]+)\.grid\.(bin|json)$/.exec(path);
@@ -488,6 +491,35 @@ try {
     if (kept !== "2" || !keptStatus.includes("(newest:")) problems.push(`refresh: older run not kept (index ${kept}; ${keptStatus})`);
     else console.log(`live refresh: followed the new run; kept the picked older run (${keptStatus.split(" · ")[0]})`);
     page.off("request", onRequest);
+
+    // A fresh page opens on latest.json (newest run only), then fills in the full run list (ADR-037).
+    const fresh = await browser.newPage();
+    const freshReqs = [];
+    fresh.on("request", (r) => freshReqs.push(new URL(r.url()).pathname));
+    await fresh.route(
+      (url) => url.origin !== origin,
+      (route) => {
+        const f = route.request().url().startsWith(DATA_ORIGIN) ? fixture(route.request().url()) : null;
+        if (f) return route.fulfill(f);
+        if (route.request().url().includes("/styles/")) {
+          return route.fulfill({ contentType: "application/json", body: JSON.stringify(STUB_STYLE) });
+        }
+        return route.abort("blockedbyclient");
+      },
+    );
+    await fresh.goto(base);
+    const listed = await fresh
+      .waitForFunction(() => document.getElementById("run").options.length === 3, null, { timeout: TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    const li = freshReqs.indexOf("/latest.json");
+    const mi = freshReqs.indexOf("/manifest.json");
+    const firstGrid = freshReqs.findIndex((u) => u.endsWith(".grid.bin"));
+    if (!listed) problems.push("latest.json: the full run list never replaced the newest run");
+    else if (li < 0 || mi < li || firstGrid < li || mi < firstGrid) {
+      problems.push(`latest.json: request order ${JSON.stringify(freshReqs.filter((u) => u.endsWith("json")).slice(0, 6))}`);
+    } else console.log("latest.json: opened on the newest run, then listed all 3 runs");
+    await fresh.close();
     manifest.runs = original;
   }
 

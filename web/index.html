@@ -7,6 +7,20 @@
     <meta name="description" content="Satellite SST temperature breaks and chlorophyll for West Coast offshore fishing." />
     <meta name="theme-color" content="#0b3d5c" />
     <title>TunaTemp</title>
+    <script>
+      // Start the newest run's manifest now, while the app bundle (~300 KB) downloads, not after
+      // it (ADR-037). main.ts uses this response only if the URL matches its own data base.
+      (function () {
+        try {
+          var data = new URLSearchParams(location.search).get("data");
+          var url = new URL("latest.json", data !== null ? data : "https://data.tunatemp.com/").href;
+          var response = fetch(url, { cache: "no-cache" }).catch(function () {
+            return null;
+          });
+          window.__tunatempLatest = { url: url, response: response };
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="map"></div>

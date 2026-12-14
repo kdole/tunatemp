@@ -2,6 +2,7 @@
 
 Key layout (ARCHITECTURE §R2 key layout):
     manifest.json
+    latest.json  (the manifest with only the newest run, ADR-037)
     runs/<T>/<published>/<layer>.grid.bin | .grid.json
 `<T>` is the run's data hour (e.g. 2026-12-03T15Z); `<published>` is when it was uploaded. A
 re-run of the same hour gets a fresh folder, so run files can be cached as immutable, and the
@@ -19,6 +20,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 MANIFEST_KEY = "manifest.json"
+# The manifest with only the newest run (~10 KB vs ~2 MB): the app opens on it and fetches the
+# full list after the first layer is drawn (ADR-037).
+LATEST_KEY = "latest.json"
 MANIFEST_SCHEMA = 1
 CACHE_RUN = "public, max-age=31536000, immutable"
 CACHE_MANIFEST = "public, max-age=60"
@@ -199,4 +203,6 @@ def publish_run(
     manifest = update_manifest(old, run, region, now, retention_days)
     body = json.dumps(manifest, separators=(",", ":")).encode()
     store.put(MANIFEST_KEY, body, "application/json", CACHE_MANIFEST)
+    latest = json.dumps({**manifest, "runs": manifest["runs"][:1]}, separators=(",", ":")).encode()
+    store.put(LATEST_KEY, latest, "application/json", CACHE_MANIFEST)
     return manifest

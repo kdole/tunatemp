@@ -24,7 +24,7 @@ import {
   parseRunLabel,
   sourceName,
 } from "./lib/format";
-import { fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
+import { fetchFirstManifest, fetchManifest, okLayer, okVector, type Manifest, type Run } from "./lib/manifest";
 import { fetchGrid, valueAt, type ValueGrid } from "./lib/valuegrid";
 import { effectiveRange, fitSignificant, parseChoice, serializeChoice, type Range, type ScaleChoice } from "./lib/scale";
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
@@ -266,7 +266,9 @@ map.on("error", (e) => {
   console.error("map error:", e.error);
 });
 
-const mapReady = new Promise<void>((resolve) => map.on("load", () => resolve()));
+// Our sources and layers need only the style, not the base map's tiles, sprite and fonts ("load"
+// waits for those: on a slow link the label fonts came ~3 s after the SST grid, ADR-037).
+const mapReady = new Promise<void>((resolve) => map.once("style.load", () => resolve()));
 
 /** Popup content for a plain label, laid out like the tap readout (clear of the close button). */
 function popupText(text: string): HTMLElement {
@@ -283,7 +285,7 @@ const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const portPopup = new maplibregl.Popup().setDOMContent(popupText(home_port.name));
 const portMarker = new maplibregl.Marker({ color: "#0b6e99", scale: 0.7 }).setLngLat([home_port.lon, home_port.lat]).setPopup(portPopup);
 
-map.on("load", () => {
+void mapReady.then(() => {
   portMarker.addTo(map);
   // The base map's state/county lines (admin levels 3–6, from zoom 8): California's county lines
   // run out to sea untagged as maritime, so they crossed our data. Not needed for fishing.
@@ -673,6 +675,12 @@ function loadGrid(run: Run, layer: string): Promise<ValueGrid> | null {
   return cached(gridCache, url, () => fetchGrid(url, new URL(e.header!, DATA_BASE).href));
 }
 
+/** Whether `layer`'s grid is already loaded or loading (so waiting for it costs no download). */
+function gridCached(run: Run, layer: string): boolean {
+  const e = okLayer(run, layer);
+  return !!e && gridCache.has(new URL(e.grid!, DATA_BASE).href);
+}
+
 function loadVector(run: Run, layer: string): Promise<FeatureCollection> | null {
   const e = okVector(run, layer);
   if (!e) return null;
@@ -829,11 +837,15 @@ async function show(): Promise<void> {
   } else {
     const isSst = state.layer === "sst";
     const chlAge = state.layer === "chl" && state.chlMode === "daily" ? chlAgeLayer(run) : null;
+    // The MUR background (~110 KB) only fills SST's gaps: unless it's already here, draw SST first
+    // and fetch MUR after it, so the two don't share a slow connection (ADR-037).
+    const murWanted = isSst && state.overlays.mur;
+    const murNow = murWanted && gridCached(run, "mur_bg");
     try {
       const [g, age, mur, obsAge] = await Promise.all([
         p,
         isSst && state.overlays.fade ? optional(loadGrid(run, `sst_${w}h_age`), "age") : null,
-        isSst && state.overlays.mur ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
+        murNow ? optional(loadGrid(run, "mur_bg"), "MUR") : null,
         chlAge ? optional(loadGrid(run, chlAge), "chl observed/filled") : null,
       ]);
       await mapReady;
@@ -844,6 +856,13 @@ async function show(): Promise<void> {
       state.chlAge = obsAge;
       draw();
       root.dataset.dataState = "loaded";
+      if (murWanted && !murNow) {
+        void optional(loadGrid(run, "mur_bg"), "MUR").then((m) => {
+          if (token !== state.token || !m) return;
+          state.mur = m;
+          draw();
+        });
+      }
     } catch (e) {
       if (token !== state.token) return;
       root.dataset.dataState = "error";
@@ -1382,8 +1401,9 @@ function nearest(features: maplibregl.MapGeoJSONFeature[], at: maplibregl.Point)
 // --- Start ---------------------------------------------------------------------------------------
 
 async function start(): Promise<void> {
+  let full = true;
   try {
-    state.manifest = await fetchManifest(DATA_BASE);
+    ({ manifest: state.manifest, full } = await fetchFirstManifest(DATA_BASE));
   } catch (e) {
     root.dataset.dataState = "error";
     console.error("manifest load failed:", e);
@@ -1398,6 +1418,8 @@ async function start(): Promise<void> {
   updateBanner(m);
   fillRuns();
   await show();
+  // Opened on latest.json (newest run only): now fetch the full run list (ADR-037).
+  if (!full) void checkForUpdate();
 }
 
 function updateBanner(m: Manifest): void {
@@ -1423,7 +1445,9 @@ async function checkForUpdate(): Promise<void> {
   try {
     const m = await fetchManifest(DATA_BASE);
     updateBanner(m);
-    if (m.generated === old.generated || state.manifest !== old) return;
+    // Same `generated` but more runs: the full list replacing latest.json's one run (ADR-037).
+    const same = m.generated === old.generated && m.runs.length === old.runs.length;
+    if (same || state.manifest !== old) return;
     const { index, changed } = followRun(old, state.runIndex, m);
     state.manifest = m;
     state.runIndex = Math.max(0, Math.min(m.runs.length - 1, index));

@@ -81,11 +81,11 @@ export function valueAt(g: ValueGrid, lon: number, lat: number): number {
 }
 
 export async function fetchGrid(gridUrl: string, headerUrl: string): Promise<ValueGrid> {
-  const hr = await fetch(headerUrl);
+  // Both requests at once: the manifest names both files, so the grid needn't wait for the header.
+  const [hr, br] = await Promise.all([fetch(headerUrl), fetch(gridUrl)]);
   if (!hr.ok) throw new Error(`HTTP ${hr.status} for ${headerUrl}`);
-  const header = (await hr.json()) as GridHeader;
-  const br = await fetch(gridUrl);
   if (!br.ok) throw new Error(`HTTP ${br.status} for ${gridUrl}`);
+  const header = (await hr.json()) as GridHeader;
   const raw = await inflateIfNeeded(await br.arrayBuffer(), header.width * header.height * 2);
   return decodeGrid(header, raw);
 }

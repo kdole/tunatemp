@@ -284,3 +284,22 @@ def test_failed_group_reuses_the_previous_runs_layers(tmp_path, monkeypatch):
     r15b = next(r for r in m["runs"] if r["t"] == "2026-12-03T15Z")
     assert r15b["prefix"] != r15["prefix"]
     assert r15b["layers"]["chl_x"]["grid"] == r15["layers"]["chl_x"]["grid"]
+
+
+def test_latest_json_is_the_manifest_with_only_the_newest_run(tmp_path):
+    from tunatemp.publish import publish_run
+
+    store = LocalStore(tmp_path)
+    files = {"x.grid.bin": (b"\0", "application/octet-stream", None)}
+    layers = {"x": {"status": "ok", "grid": "{prefix}x.grid.bin"}}
+    for hour in (14, 15):
+        at = datetime(2026, 12, 3, hour, tzinfo=UTC)
+        now = datetime(2026, 12, 3, hour, 7, tzinfo=UTC)
+        publish_run(store, at, files, layers, REGION, 30, now=now)
+    full = json.loads((tmp_path / "manifest.json").read_text())
+    latest = json.loads((tmp_path / "latest.json").read_text())
+    assert [r["t"] for r in full["runs"]] == ["2026-12-03T15Z", "2026-12-03T14Z"]
+    assert latest["runs"] == full["runs"][:1]
+    assert {k: v for k, v in latest.items() if k != "runs"} == {
+        k: v for k, v in full.items() if k != "runs"
+    }
