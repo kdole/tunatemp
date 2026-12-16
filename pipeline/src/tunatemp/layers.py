@@ -351,6 +351,22 @@ def days_since_observed(flags: np.ndarray, days: np.ndarray, lookback_days: int)
     return out
 
 
+def newest_filled_day(values: xr.DataArray, what: str, min_frac: float = 0.5) -> int:
+    """Index of the newest day of a (loaded) daily CMEMS field that has data: at least `min_frac` ×
+    the median count of valid cells. CMEMS lists a new day before filling it in, for an hour or for
+    most of a day (2026-12-15: chlorophyll for 12-14 was all NaN from 16Z on; ADR-041)."""
+    from tunatemp.currents import newest_full_hour
+
+    counts = np.isfinite(values.values).reshape(values.sizes["time"], -1).sum(axis=1)
+    k = newest_full_hour(counts, min_frac)
+    if k < 0:
+        raise RuntimeError(f"CMEMS {what} has no valid cell over the region")
+    if k < len(counts) - 1:
+        skipped = [str(np.datetime_as_string(t, unit="D")) for t in values.time.values[k + 1 :]]
+        log(f"{what}: {', '.join(skipped)} listed but not filled in yet; using the day before")
+    return k
+
+
 def chl_gapfree(ctx: Context) -> list[Layer]:
     """Newest CMEMS gap-free daily chlorophyll (`chl_gapfilled`, multi-sensor: OLCI, VIIRS,
     MODIS) and, per cell, how many days before that day it was last observed rather than filled
@@ -374,10 +390,12 @@ def chl_gapfree(ctx: Context) -> list[Layer]:
         )
     if ds.sizes.get("time", 0) == 0:
         raise RuntimeError("no CMEMS chlorophyll in the 7 days before the run")
+    ds = ds.load()
+    ds = ds.isel(time=slice(newest_filled_day(ds.CHL.where(ds.CHL > 0), "chlorophyll") + 1))
     newest = ds.time.values[-1]
     if newest < np.datetime64(ctx.at.replace(tzinfo=None)) - np.timedelta64(7, "D"):
         raise RuntimeError("no CMEMS chlorophyll in the 7 days before the run")
-    ds = ds.sel(time=ds.time >= newest - np.timedelta64(lookback, "D")).load()
+    ds = ds.sel(time=ds.time >= newest - np.timedelta64(lookback, "D"))
     day = ds.isel(time=-1)
     chl = day.CHL.where(day.CHL > 0)
     log_d = regrid(np.log10(chl), ctx.grid.lon, ctx.grid.lat, "linear")
@@ -643,7 +661,8 @@ def altimetry(ctx: Context) -> list[Layer | Vector]:
     ds = ds.sel(time=ds.time.values <= _naive(ctx.at))
     if ds.sizes.get("time", 0) == 0:
         raise RuntimeError("no CMEMS sea level in the 7 days before the run")
-    day = ds.isel(time=-1).load().sortby("latitude")
+    ds = ds.load()
+    day = ds.isel(time=newest_filled_day(ds.sla, "sea level")).sortby("latitude")
     lon, lat = day.longitude.values, day.latitude.values
     try:
         sea = open_sea_mask(ctx.cfg, lon, lat)

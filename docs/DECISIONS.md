@@ -339,3 +339,9 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 - Actions are pinned to commit hashes with the version in a comment; Dependabot opens weekly grouped PRs for actions, npm (`web`, `worker`) and uv.
 **Alternatives:** An allow-list of data hosts (nothing on the public site needs one); deploying on `workflow_run` after CI (a pipeline failure would hold back web fixes, and the deploy would rebuild untested files).
 **Consequences:** Viewing local pipeline output works as before. Web checks run twice on a web push (CI and deploy), and a flaky smoke test now blocks a deploy; re-run the job. Dependabot PRs need merging.
+
+## ADR-041 — Copernicus daily layers: use the newest day that has data, not the newest day listed
+**2026-12-15 · Accepted**
+**Context:** CMEMS adds a new day to its daily datasets before filling it in. The pipeline took the last day listed, so chlorophyll was published all-empty with `status: ok`: for one run on 12-13 and 12-14, and from the 2026-12-15 16Z run on until this fix (the 12-14 day still had 0 of 8,466 cells at 2026-12-16 05Z). Altimetry failed on the same thing ("no valid cell over the region") and was carried, so the app blamed a failed download.
+**Decision:** `layers.newest_filled_day`: the newest day with at least half the median count of valid cells, the rule HF radar hours already use (`currents.newest_full_hour`). A half-written day is skipped too. If no day has data the group fails and is carried as before. Days since observed count back from the day used.
+**Consequences:** The app shows the previous day, with its date, until the new one is complete.
