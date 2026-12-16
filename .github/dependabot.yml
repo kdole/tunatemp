@@ -23,3 +23,10 @@ updates:
     schedule: { interval: weekly }
     groups:
       pipeline: { patterns: ["*"] }
+    # s3fs (via earthaccess) needs aiobotocore, which allows only a narrow range of botocore, so the
+    # newest boto3 never resolves and the weekly run fails. `update-types` skips version updates
+    # only; security fixes still come. To move it by hand:
+    #   uv lock --upgrade-package s3fs --upgrade-package aiobotocore --upgrade-package boto3 --upgrade-package botocore
+    ignore:
+      - dependency-name: boto3
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
