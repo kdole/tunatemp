@@ -10,7 +10,7 @@
 #   2. source / age of each pixel, with suppressed seam pixels in red
 #   3. the clearest single VIIRS pass, with fronts detected on that pass alone
 #   4. the clearest single GOES-18 hour, with fronts detected on that hour alone
-# Acceptance (PLAN Phase 3): breaks in panel 1 should match breaks visible in panels 3–4, and no
+# Acceptance: breaks in panel 1 should match breaks visible in panels 3–4, and no
 # front should follow a seam (straight edges between colours in panel 2).
 
 # %%

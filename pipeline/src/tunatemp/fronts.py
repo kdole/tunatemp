@@ -1,5 +1,5 @@
 """Temperature breaks (fronts) and isotherms from an SST composite on the analysis grid
-(PLAN Phase 3, ARCHITECTURE §Pipeline step 5).
+(ARCHITECTURE §Pipeline step 5).
 
 Fronts:
 1. Drop a ring of `edge_erode_px` pixels along cloud and coast edges (partly cloudy / mixed

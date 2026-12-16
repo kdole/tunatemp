@@ -1,9 +1,9 @@
 # TunaTemp pipeline configuration. Units: °C, km, hours, degrees (WGS84, lon -180..180).
-# Values marked "tune" are starting guesses to be adjusted against the Phase 0 reference days.
+# Values marked "tune" are starting guesses to be adjusted against the reference days (reference_days.yaml).
 
 region:
   name: central-north-ca
-  # Point Sur (36.31N) to Punta Gorda (40.25N); west edge = 100 nm off Punta Gorda (PLAN.md).
+  # Point Sur (36.31N) to Punta Gorda (40.25N); west edge = 100 nm off Punta Gorda.
   bbox:
     lon_min: -126.55
     lat_min: 36.2

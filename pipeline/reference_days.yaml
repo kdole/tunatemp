@@ -1,4 +1,4 @@
-# Reference days for testing compositing and front detection (PLAN Phase 0 → Phase 3).
+# Reference days for testing compositing and front detection.
 # Chosen 2025-12-03 from the GOES-18 ACSPO L3C archive (`goes_west`), Jun–Oct 2025, scored by
 # notebooks/phase0_reference_days.py: clear_frac = share of open-sea pixels with ≥1 clear sample
 # in the UTC day (every 3rd hour); front_px = pixels with |∇T| > fronts.gradient_threshold on the

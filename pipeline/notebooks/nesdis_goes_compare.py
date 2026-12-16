@@ -13,7 +13,7 @@
 #   - fog/cloud leakage: NESDIS pixels no other source saw that day, compared with MUR;
 #   - NDBC buoys (2025 historical stdmet) for both GOES products;
 #   - plots out/nesdis_<day>.png for QC.
-# Exploratory (not used by the pipeline). See data-sources.md §SST.
+# Exploratory (not used by the pipeline). See docs/archive/data-source-checks.md §SST.
 
 # %%
 from __future__ import annotations

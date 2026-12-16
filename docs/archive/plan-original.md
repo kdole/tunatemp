@@ -1,5 +1,7 @@
 # TunaTemp — Plan
 
+> Archived 2026-12-15, not updated. The original phase plan; phases 0–4 are done. What's left is in `docs/PROGRESS.md`.
+
 ## Goal
 A fast, phone-friendly map that shows, for a chosen stretch of the West Coast:
 - the sharpest available sea-surface temperature (SST) picture, built from several satellite passes with the clouds removed, plus how old each pixel is

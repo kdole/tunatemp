@@ -1,5 +1,5 @@
-"""Per-pixel "most recent clear" SST composite on the analysis grid (PLAN Phase 3, ARCHITECTURE
-§Pipeline step 4).
+"""Per-pixel "most recent clear" SST composite on the analysis grid (ARCHITECTURE §Pipeline
+step 4).
 
 Input is a list of scenes (one GOES-18 hour, or one VIIRS granule), each already quality-filtered,
 bias-corrected and on the analysis grid. For every pixel the composite keeps the newest clear

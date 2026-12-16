@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { defineConfig, type Plugin } from "vite";
 
-// The region comes from pipeline/config.yaml (never hard-code bboxes). Once the pipeline
-// publishes manifest.json, the app will read the region from there instead.
+// The region comes from pipeline/config.yaml (never hard-code bboxes).
 const configPath = fileURLToPath(new URL("../pipeline/config.yaml", import.meta.url));
 const config = parse(readFileSync(configPath, "utf8"));
 

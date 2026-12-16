@@ -10,13 +10,13 @@ useful to someone looking at Pillar Point or San Diego as today's charts are for
 region.
 
 ## Short answer from the cost check
-The pipeline doesn't need speeding up first (PROGRESS.md › Open questions, 2026-12-05):
+The pipeline doesn't need speeding up first (checked 2026-12-05; details in `progress-2026-12.md`, Open questions):
 - An all-California rectangle (about lon −127…−117, lat 32…42) has ~250k analysis cells, 5× today's 50k.
 - Front and isotherm compute stays under 1 s (synthetic benchmark).
 - Hourly runs stay at ~30 s, mostly waiting on the network.
 
 The real problems are about relevance, not speed:
-1. **Colour scale.** Fit mode uses one 2nd–98th percentile range per run over the whole region
+1. **Colour scale.** Fit mode uses one 1st–99th percentile range per run over the whole region
    (`layers.stats` → manifest `range` → `fittedRange` in `web/src/main.ts`). Over 10° of latitude
    that range covers both SoCal (often 62–70 °F in autumn) and NorCal (50s). Someone looking at
    the Farallones gets a range set mostly by water they can't see, so a 1 °F break barely
@@ -31,7 +31,7 @@ The real problems are about relevance, not speed:
 ## Work items
 
 ### 1. Colour scale fitted to the visible map (do this first, maybe before expanding)
-- Web: in Fit mode, compute the 2nd–98th percentile from the decoded value grid (`lib/valuegrid.ts`)
+- Web: in Fit mode, compute the 1st–99th percentile from the decoded value grid (`lib/valuegrid.ts`)
   over the cells **inside the current map view** (sea cells only, inside the area of interest),
   then round it with the layer's `fit`.
   - Recompute on `moveend` and when the run or window changes.
