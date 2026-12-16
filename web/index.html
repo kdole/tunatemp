@@ -69,12 +69,6 @@
           </label>
         </div>
 
-        <div class="runs">
-          <button id="older" class="icon" type="button" title="Earlier run">◀</button>
-          <select id="run" aria-label="Run time"></select>
-          <button id="newer" class="icon" type="button" title="Later run">▶</button>
-        </div>
-
         <div id="legend" class="legend">
           <canvas id="legend-bar" width="256" height="12"></canvas>
           <div class="range">
@@ -86,8 +80,21 @@
           </div>
         </div>
 
-        <p id="status" class="status">Loading…</p>
-        <p class="hint">Tap the map to read values.</p>
+        <div id="run-box" class="run-box">
+          <div class="runs">
+            <button id="older" class="icon" type="button" title="Earlier run">◀</button>
+            <select id="run" aria-label="Run time"></select>
+            <button id="newer" class="icon" type="button" title="Later run">▶</button>
+          </div>
+          <p id="notice" class="notice" role="status">Loading…</p>
+          <div class="more">
+            <details id="details">
+              <summary>Details</summary>
+              <p id="status" class="status"></p>
+            </details>
+            <span class="hint">Tap the map to read values.</span>
+          </div>
+        </div>
       </div>
     </section>
 

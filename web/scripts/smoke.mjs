@@ -366,8 +366,15 @@ try {
     await page.waitForTimeout(300);
     const st = await page.locator("#status").textContent();
     if (!/Currents not available/.test(st ?? "")) problems.push(`missing currents not reported: ${st}`);
+    // Seen with Details closed, as it is for a new visitor; the reason is inside.
+    const shown = { details: await page.locator("#status").isVisible(), notice: await page.locator("#notice").isVisible() };
+    if (shown.details || !shown.notice) problems.push(`details should be closed and the notice shown: ${JSON.stringify(shown)}`);
+    await page.locator("#details summary").click();
+    if (!(await page.locator("#status").isVisible())) problems.push("Details didn't open");
+    await page.locator("#details summary").click();
   }
   await page.selectOption("#currents", "off");
+  if (!opts.live && (await page.locator("#notice").isVisible())) problems.push("notice shown with nothing missing");
 
   // SST status separates the composite's coverage from the newest scene's.
   {
@@ -476,7 +483,7 @@ try {
     if (sel.value !== "0" || sel.n !== 2 || !sel.text.includes("(latest)")) problems.push(`refresh: run list ${JSON.stringify(sel)}`);
     if (!requested.some((u) => u.includes("/runs/2026-12-03T15Z/"))) problems.push("refresh: new run's files not loaded");
     if (!(await page.locator('input[name="layer"][value="ssh"]').isChecked())) problems.push("refresh: layer changed");
-    if (!(await page.locator("#status").evaluate((e) => e.classList.contains("updated")))) problems.push("refresh: no update highlight");
+    if (!(await page.locator("#run-box").evaluate((e) => e.classList.contains("updated")))) problems.push("refresh: no update highlight");
     const after = await popupAt();
     if (!after) problems.push("refresh: readout closed");
     else if (after !== before) problems.push(`refresh: view moved (popup ${before} → ${after})`);

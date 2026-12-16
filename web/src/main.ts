@@ -126,7 +126,10 @@ const el = {
   fit: $<HTMLButtonElement>("fit"),
   reset: $<HTMLButtonElement>("reset"),
   currents: $<HTMLSelectElement>("currents"),
-  status: $("status"),
+  runBox: $("run-box"),
+  notice: $("notice"), // problems only, always visible
+  details: $<HTMLDetailsElement>("details"),
+  status: $("status"), // everything about the run, inside `details`
   banner: $("banner"),
   overlays: {
     fronts: $<HTMLInputElement>("ov-fronts"),
@@ -865,7 +868,7 @@ async function show(): Promise<void> {
       if (token !== state.token) return;
       root.dataset.dataState = "error";
       console.error("grid load failed:", e);
-      el.status.textContent = `Couldn't load this layer: ${(e as Error).message}`;
+      setNotice(`Couldn't load this layer: ${(e as Error).message}`);
     }
   }
 
@@ -924,10 +927,23 @@ function updateLegend(): void {
   el.units.textContent = def.units + (s.log ? " (log)" : "");
 }
 
+/** The line under the run picker for what the user must see with Details closed; "" hides it. */
+function setNotice(text: string): void {
+  el.notice.textContent = text;
+  el.notice.hidden = !text;
+}
+
+/** Fill Details with the run's status, and the notice with what's switched on but missing. */
 function updateStatus(): void {
   const run = currentRun();
   if (!run) return;
   const lines: string[] = [];
+  const missing: string[] = [];
+  // The notice names what's missing; the reason (often a long download error) is in Details.
+  const unavailable = (what: string, group?: string) => {
+    missing.push(`${what} not available in this run.`);
+    lines.push(`${what} not available in this run${group ? errorOf(run, group) : ""}.`);
+  };
   const runTime = parseRunLabel(run.t);
   const newest = state.runIndex > 0 ? state.manifest?.runs[0] : null;
   lines.push(`Run ${formatTime(runTime)}` + (newest ? ` (newest: ${formatTime(parseRunLabel(newest.t))})` : ""));
@@ -938,16 +954,16 @@ function updateStatus(): void {
       lines.push(formatSstStatus(e, w));
       const fr = okVector(run, `fronts_${w}h`);
       if (fr && typeof fr.features === "number") lines.push(`${fr.features} temperature breaks.`);
-      else if (state.overlays.fronts) lines.push("Temperature breaks not available in this run.");
-      if (state.overlays.iso && !okVector(run, `isotherms_${w}h`)) lines.push("Isotherms not available in this run.");
-      if (state.overlays.mur && !okLayer(run, "mur_bg")) lines.push("Gap fill (MUR) not available in this run.");
+      else if (state.overlays.fronts) unavailable("Temperature breaks");
+      if (state.overlays.iso && !okVector(run, `isotherms_${w}h`)) unavailable("Isotherms");
+      if (state.overlays.mur && !okLayer(run, "mur_bg")) unavailable("Gap fill (MUR)");
     } else {
-      lines.push(`Water temp (${w} h) not available in this run${errorOf(run, "sst")}.`);
+      unavailable(`Water temp (${w} h)`, "sst");
     }
   } else if (state.layer === "chl" && state.chlMode === "pass") {
     const e = okLayer(run, "chl_pass");
     if (e) lines.push(formatPassStatus(e, Date.now()) + formatCarried(e.carried_from));
-    else lines.push(`Latest-pass chlorophyll not available in this run${errorOf(run, "chlpass")}.`);
+    else unavailable("Latest-pass chlorophyll", "chlpass");
   } else if (state.layer === "chl") {
     const e = okLayer(run, "chl_gapfilled");
     const ageName = chlAgeLayer(run);
@@ -958,7 +974,7 @@ function updateStatus(): void {
       const how = !obs ? "" : state.overlays.mur ? " Hatched = gap-filled." : " Observed cells only (Fill gaps is off).";
       lines.push(`Daily chlorophyll for ${e.data_date ?? "?"} (Copernicus${filled})${formatCarried(e.carried_from)}.${how}`);
     } else {
-      lines.push(`Chlorophyll not available in this run${errorOf(run, "chl")}.`);
+      unavailable("Chlorophyll", "chl");
     }
   } else if (state.layer === "ssh") {
     const e = okLayer(run, "ssh_anom");
@@ -969,7 +985,7 @@ function updateStatus(): void {
           `relative to the area's average (the whole area is ${m} vs. its long-term mean).`,
       );
     } else {
-      lines.push(`Sea height not available in this run${errorOf(run, "ssh")}.`);
+      unavailable("Sea height", "ssh");
     }
   }
   if (state.currents !== "off") {
@@ -983,11 +999,11 @@ function updateStatus(): void {
         lines.push(`HF radar currents: ${what}${formatCarried(c.carried_from)}.`);
       }
     } else {
-      const group = state.currents === "geo" ? "ssh" : "currents";
-      lines.push(`Currents not available in this run${errorOf(run, group)}.`);
+      unavailable("Currents", state.currents === "geo" ? "ssh" : "currents");
     }
   }
   el.status.textContent = lines.join(" · ");
+  setNotice(missing.join(" "));
   const sst = state.layer === "sst";
   const chl = state.layer === "chl" && state.chlMode === "daily"; // Fill gaps: daily map only
   const has: Record<Overlay, boolean> = {
@@ -1054,6 +1070,8 @@ el.collapse.addEventListener("click", () => {
   el.collapse.title = collapsed ? "Show panel" : "Hide panel";
   el.collapse.setAttribute("aria-expanded", String(!collapsed));
 });
+el.details.open = localStorage.getItem("details") === "1"; // closed unless the user left it open
+el.details.addEventListener("toggle", () => localStorage.setItem("details", el.details.open ? "1" : "0"));
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="layer"]')) {
   input.addEventListener("change", () => {
     state.layer = input.value as LayerKey;
@@ -1412,12 +1430,12 @@ async function start(): Promise<void> {
   } catch (e) {
     root.dataset.dataState = "error";
     console.error("manifest load failed:", e);
-    el.status.textContent = `Couldn't load the data list: ${(e as Error).message}`;
+    setNotice(`Couldn't load the data list: ${(e as Error).message}`);
     return;
   }
   const m = state.manifest;
   if (!m.runs.length) {
-    el.status.textContent = "No data published yet.";
+    setNotice("No data published yet.");
     return;
   }
   updateBanner(m);
@@ -1458,13 +1476,13 @@ async function checkForUpdate(): Promise<void> {
     state.runIndex = Math.max(0, Math.min(m.runs.length - 1, index));
     if (!m.runs.length) {
       el.run.replaceChildren();
-      el.status.textContent = "No data published yet.";
+      setNotice("No data published yet.");
       return;
     }
     fillRuns();
     if (!changed) return updateStatus(); // only the list moved (e.g. "newest: …" on an older run)
     await show();
-    flashStatus();
+    flashRun();
     const open = popup;
     if (open && !measure.on) await readoutAt(open.getLngLat(), map.project(open.getLngLat()), true);
   } catch (e) {
@@ -1474,10 +1492,10 @@ async function checkForUpdate(): Promise<void> {
   }
 }
 
-function flashStatus(): void {
-  el.status.classList.remove("updated");
-  void el.status.offsetWidth; // restart the animation
-  el.status.classList.add("updated");
+function flashRun(): void {
+  el.runBox.classList.remove("updated");
+  void el.runBox.offsetWidth; // restart the animation
+  el.runBox.classList.add("updated");
 }
 
 document.addEventListener("visibilitychange", () => {
