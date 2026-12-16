@@ -34,14 +34,13 @@ Ideas, if wanted:
 - All of California: [plan](archive/plan-california.md). Its first step, fitting colours to the visible map, would help today's region too.
 
 ## Open questions (Krishna)
-- "The Football" is at 38°26.4'N 123°34.1'W, from your "21 NM west of Jenner" and a low hump in ETOPO: confirm against a chartplotter. Other own spots go in `pipeline/static/landmarks.yaml`.
 - Personal only, or a possible product? A paid product can't stay on GitHub Pages (ADR-003).
 
 ## Credentials
 | Credential | Expires |
 |---|---|
 | GitHub PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; Actions read/write). **Hourly runs stop when it expires** | 2027-12-03 |
-| GitHub PAT `tunatemp-cli` (local `gh`; Actions, Secrets and PRs read/write, Contents read, so it can't merge) | ~2027-12-03 |
+| GitHub PAT `tunatemp-cli` (local `gh`; Actions, Secrets and PRs read/write, Contents read, so it can't merge) | 2027-12-02 |
 | Cloudflare R2 token `tunatemp-pipeline` (read/write, `tunatemp-data` only) | never |
 | NASA Earthdata and Copernicus Marine logins | never |
 | Wrangler login (local) | log in to deploy the Worker, log out after |
