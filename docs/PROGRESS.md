@@ -11,12 +11,16 @@ Runs are hourly; `tunatemp health` shows how they went. An uptime monitor alerts
 - **Daily-product reuse (ADR-042, pushed 2026-12-15).** In `tunatemp health`, `mur`, `chl` and `ssh`
   should be mostly `reused`, with far fewer MUR failures, and each new day should still appear on time
   (MUR ~12–15Z, chlorophyll ~14–16Z, altimetry ~01–04Z).
+- **Pipeline hardening (ADR-043).** After merging: the first hourly run should install uv 0.13.12 and
+  still finish in a few minutes without the package cache.
 
 ## Next
 From the 2026-12-15 audit:
 1. Something to show when the base map (OpenFreeMap) fails to load.
 2. Split `web/src/main.ts` (~1,500 lines).
 3. Smaller `manifest.json` (2.8 MB, 115 KB compressed, re-fetched by open pages).
+4. Settings (Krishna): move the pipeline secrets to a GitHub environment limited to `main`; in
+   Cloudflare, Always Use HTTPS for `data.tunatemp.com`, DNSSEC, and SPF/DMARC records that refuse all mail.
 
 Tuning, best done on the summer reference days (`pipeline/reference_days.yaml`):
 - Cold speckle at cloud edges still makes a few short fronts (SW corner on 2025-08-17).

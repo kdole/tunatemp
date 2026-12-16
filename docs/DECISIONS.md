@@ -12,6 +12,7 @@ alternatives, are in [archive/decisions-full.md](archive/decisions-full.md).
 - **ADR-004 · DNS on Cloudflare**, needed for the R2 domain.
 - **ADR-006 · A Cloudflare Worker starts the runs.** GitHub's own schedule never fired, and it stops after 60 days without commits.
 - **ADR-014 · Hourly, at :10.** GOES hours arrive every hour, VIIRS passes ~1.3 h after the overpass.
+- **ADR-043 · Less trust in the job that holds the secrets.** It uses the uv version bundled with the pinned setup-uv action, checksum required, and no package cache, because CI jobs can write to it. Dependabot waits 7 days, except for security fixes. The ERDDAP, NDBC and buoy requests only go to `https://*.noaa.gov`, redirects included. Published errors lose their URL queries (a download redirect can be a signed URL), except NOAA's. `--at` refuses future hours, which would hide the real runs.
 - **ADR-040 · Hardening.** Content security policy on the built page, only the deploy job can publish Pages, and a heartbeat after each run, because nothing else noticed when runs stopped. The policy isn't applied by `npm run dev`.
 - **ADR-039 · Trust boundaries.** `?data=` works on localhost only and data is shown as text, never HTML: a crafted link could run script on the site. Deploys run the web tests first. Actions are pinned to commits; Dependabot updates them.
 

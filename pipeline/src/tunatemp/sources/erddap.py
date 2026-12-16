@@ -113,6 +113,14 @@ def parse_info(server: str, dataset_id: str, info_json: dict) -> DatasetInfo:
     return DatasetInfo(server, dataset_id, [dims[n] for n in order], variables, global_attrs)
 
 
+def only_noaa(request: httpx.Request) -> None:
+    """Request hook, run for redirects too: a redirect can't send us to another site or to plain
+    HTTP, whose answer would go to the netCDF library."""
+    url = request.url
+    if url.scheme != "https" or not url.host.endswith(".noaa.gov"):
+        raise NoRetry(f"refused a request outside https://*.noaa.gov: {url.scheme}://{url.host}")
+
+
 def _client() -> httpx.Client:
     # IPv4 only: CoastWatch has an AAAA record but GitHub runners have no IPv6 route, so a failed
     # IPv4 connect used to surface as "[Errno 101] Network is unreachable" (the IPv6 attempt's
@@ -122,6 +130,7 @@ def _client() -> httpx.Client:
         headers={"User-Agent": USER_AGENT},
         follow_redirects=False,  # _get follows them, checking each host
         transport=httpx.HTTPTransport(local_address="0.0.0.0"),
+        event_hooks={"request": [only_noaa]},
     )
 
 

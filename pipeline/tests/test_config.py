@@ -34,3 +34,14 @@ def test_parse_at_truncates_to_the_hour_in_utc():
     assert parse_at("2025-08-17T20:45:10Z") == datetime(2025, 8, 17, 20, tzinfo=UTC)
     assert parse_at("2025-08-17T13:30-07:00") == datetime(2025, 8, 17, 20, tzinfo=UTC)
     assert parse_at(None).minute == 0
+
+
+def test_parse_at_refuses_a_future_hour():
+    from datetime import UTC, datetime, timedelta
+
+    from tunatemp.cli import parse_at
+
+    now = datetime.now(UTC)
+    with pytest.raises(ValueError, match="in the future"):
+        parse_at((now + timedelta(hours=1)).isoformat())
+    assert parse_at(now.isoformat()) == now.replace(minute=0, second=0, microsecond=0)
