@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-15. Keep this short: delete finished items, and put lasting facts in the other docs._
+_Last updated: 2026-12-16. Keep this short: delete finished items, and put lasting facts in the other docs._
 
 ## State
 The map planned for the 2027 central-California albacore season (≈ July 2027) is live: temperature
@@ -30,7 +30,7 @@ Ideas, if wanted:
 - All of California: [plan](archive/plan-california.md). Its first step, fitting colours to the visible map, would help today's region too.
 
 ## Open questions (Krishna)
-- Coordinates for "The Football" (Bodega Bay tuna spot); no source found. Other own spots go in `pipeline/static/landmarks.yaml`.
+- "The Football" is at 38°26.4'N 123°34.1'W, from your "21 NM west of Jenner" and a low hump in ETOPO: confirm against a chartplotter. Other own spots go in `pipeline/static/landmarks.yaml`.
 - Personal only, or a possible product? A paid product can't stay on GitHub Pages (ADR-003).
 
 ## Credentials

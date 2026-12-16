@@ -16,6 +16,9 @@ features:
   - {name: Cordell Bank, kind: bank, lat: 38.0, lon: -123.416667, rank: 1} # 34634
   - {name: Rittenburg Bank, kind: bank, lat: 37.883333, lon: -123.333333, rank: 1} # 35156
   - {name: Fanny Shoal, kind: shoal, lat: 37.7777, lon: -123.1719, rank: 2, snap_km: 2} # USGS GNIS
+  # Anglers' name, position from Krishna (21 NM west of Jenner, 2026-12-16); ETOPO has a low closed
+  # hump there, ~5 fm high and ~3 km long. Small snap: the shelf to the east is shallower.
+  - {name: The Football, kind: seamount, lat: 38.4396, lon: -123.5687, rank: 1, snap_km: 1, note: "Anglers' name; approximate position"}
   - {name: Bodega Canyon, kind: canyon, lat: 38.233333, lon: -123.583333, rank: 2} # 6280
 
   # --- Off San Francisco and Half Moon Bay ---
@@ -50,4 +53,4 @@ features:
   - {name: Mendocino Canyon, kind: canyon, lat: 40.366667, lon: -124.45, rank: 3} # 34248
 
   # --- Your own spots (kind: spot) ---
-  # - {name: The Football, kind: spot, lat: 37.0, lon: -123.0, rank: 1, note: "…"}
+  # - {name: My spot, kind: spot, lat: 37.0, lon: -123.0, rank: 1, note: "…"}
