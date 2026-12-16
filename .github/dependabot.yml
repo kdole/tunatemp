@@ -1,0 +1,25 @@
+# Weekly update PRs, one per ecosystem. Security fixes also need "Dependabot security updates" on in
+# the repo settings. Actions are pinned to commits (ADR-039); Dependabot moves the pin and the
+# version comment together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups:
+      web: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directory: /worker
+    schedule: { interval: weekly }
+    groups:
+      worker: { patterns: ["*"] }
+  - package-ecosystem: uv
+    directory: /pipeline
+    schedule: { interval: weekly }
+    groups:
+      pipeline: { patterns: ["*"] }

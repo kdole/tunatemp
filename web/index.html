@@ -10,9 +10,11 @@
     <script>
       // Start the newest run's manifest now, while the app bundle (~300 KB) downloads, not after
       // it (ADR-037). main.ts uses this response only if the URL matches its own data base.
+      // `?data=` works on localhost only, as in src/lib/dataBase.ts (ADR-039).
       (function () {
         try {
-          var data = new URLSearchParams(location.search).get("data");
+          var local = ["localhost", "127.0.0.1", "[::1]"].indexOf(location.hostname) >= 0;
+          var data = local ? new URLSearchParams(location.search).get("data") : null;
           var url = new URL("latest.json", data !== null ? data : "https://data.tunatemp.com/").href;
           var response = fetch(url, { cache: "no-cache" }).catch(function () {
             return null;

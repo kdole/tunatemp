@@ -329,3 +329,13 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 **Alternatives:** Publishing stale arrows with an age warning in the app (the "latest hour" label would still mislead, and a day-old tidal mean is of little use for the day's planning); anchoring the fetch on the source's newest hour (one more request; the wider fixed window is simpler and only ~20 % more data).
 **Consequences:** During an outage, currents show "not available" with the reason after 12 h (up to ~18 h with carry-forward), instead of empty or day-old arrows. Carry-forward judges by run age, not data age, so the first runs after a stall can still reuse a layer whose data was already up to 12 h old.
 
+## ADR-039 — Trust boundaries: `?data=` on localhost only, data shown as text, tested deploys, pinned actions
+**2026-12-15 · Accepted**
+**Context:** An audit found that the public site accepted `?data=<any URL>` and put strings from that data into the tap readout as HTML, so a crafted link could run script on tunatemp.com. Also: `pages.yml` deployed web changes even when CI failed, and workflows used actions by tag, which can be moved, in a job that holds the R2, Earthdata and Copernicus credentials.
+**Decision:**
+- `?data=` works only when the page is on localhost (`web/src/lib/dataBase.ts`, repeated in `index.html`'s early request).
+- The readout is built from text nodes; strings from data files never go through `innerHTML`.
+- `pages.yml` runs typecheck, unit tests and the smoke test before uploading the site.
+- Actions are pinned to commit hashes with the version in a comment; Dependabot opens weekly grouped PRs for actions, npm (`web`, `worker`) and uv.
+**Alternatives:** An allow-list of data hosts (nothing on the public site needs one); deploying on `workflow_run` after CI (a pipeline failure would hold back web fixes, and the deploy would rebuild untested files).
+**Consequences:** Viewing local pipeline output works as before. Web checks run twice on a web push (CI and deploy), and a flaky smoke test now blocks a deploy; re-run the job. Dependabot PRs need merging.

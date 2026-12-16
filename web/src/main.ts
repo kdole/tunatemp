@@ -30,16 +30,14 @@ import { effectiveRange, fitSignificant, parseChoice, serializeChoice, type Rang
 import { fetchGeoJSON, type FeatureCollection } from "./lib/vectors";
 import { formatCourse, formatNm, outbound, rhumb, type LonLat } from "./lib/measure";
 import { coverCamera } from "./lib/view";
+import { dataBase } from "./lib/dataBase";
 import { followRun } from "./lib/refresh";
 
 maplibregl.setWorkerUrl(workerUrl);
 
 const { bbox, home_port } = __REGION__;
-// `?data=<url>` points the app at another copy of the bucket (e.g. a local `tunatemp run --out`).
-const DATA_BASE =
-  new URLSearchParams(location.search).get("data") ??
-  (import.meta.env.VITE_DATA_BASE as string | undefined) ??
-  "https://data.tunatemp.com/";
+// On localhost, `?data=<url>` points the app at another copy of the bucket (`tunatemp serve`).
+const DATA_BASE = dataBase(location, import.meta.env.VITE_DATA_BASE as string | undefined);
 const STALE_MS = 12 * 3600_000;
 // Free vector base map, no key (ADR-015).
 const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
@@ -1314,12 +1312,19 @@ async function readoutAt(lngLat: maplibregl.LngLat, point: maplibregl.Point, ref
 
   const div = document.createElement("div");
   div.className = "readout";
-  const line = (html: string) => {
+  // Strings become text nodes, never HTML: much of this comes from downloaded files (ADR-039).
+  const line = (...parts: (string | Node)[]) => {
     const p = document.createElement("div");
-    p.innerHTML = html;
+    p.append(...parts);
     div.append(p);
   };
-  line(`<span class="pos">${formatLatLon(lat, lng)}</span>`);
+  const span = (cls: "pos" | "big" | "dim", text: string) => {
+    const s = document.createElement("span");
+    s.className = cls;
+    s.textContent = text;
+    return s;
+  };
+  line(span("pos", formatLatLon(lat, lng)));
   if (mark) {
     const p = document.createElement("div");
     p.className = "mark";
@@ -1350,14 +1355,14 @@ async function readoutAt(lngLat: maplibregl.LngLat, point: maplibregl.Point, ref
   if (!Number.isNaN(sst)) {
     const seen = new Date(parseRunLabel(run.t).getTime() - age * 3600_000);
     const by = Number.isNaN(src) ? "" : ` by ${sourceName(codes[String(src)] ?? String(src))}`;
-    line(`<span class="big">${cToF(sst).toFixed(1)} °F</span> <span class="dim">(${sst.toFixed(1)} °C)</span>`);
-    line(`<span class="dim">seen ${formatTime(seen, false)}${by}, ${formatAgo(Date.now() - seen.getTime())}</span>`);
+    line(span("big", `${cToF(sst).toFixed(1)} °F`), " ", span("dim", `(${sst.toFixed(1)} °C)`));
+    line(span("dim", `seen ${formatTime(seen, false)}${by}, ${formatAgo(Date.now() - seen.getTime())}`));
   } else if (cover) {
-    line(`<span class="dim">${cover === "land" ? "Land" : "Bay or lagoon: not covered"}</span>`);
+    line(span("dim", cover === "land" ? "Land" : "Bay or lagoon: not covered"));
   } else {
-    line(`<span class="dim">Water temp: no clear view in ${w} h</span>`);
+    line(span("dim", `Water temp: no clear view in ${w} h`));
     if (!Number.isNaN(mur)) {
-      line(`<span class="dim">MUR estimate ${cToF(mur).toFixed(1)} °F (smoothed analysis)</span>`);
+      line(span("dim", `MUR estimate ${cToF(mur).toFixed(1)} °F (smoothed analysis)`));
     }
   }
   if (near.length) line(`Break here: ${formatBreak(near[0].properties ?? {})}`);
@@ -1365,21 +1370,21 @@ async function readoutAt(lngLat: maplibregl.LngLat, point: maplibregl.Point, ref
     const p = arrow.properties as { speed_m_s: number; dir_deg: number; hours?: number };
     const how =
       state.currents === "geo" ? "altimetry, daily" : state.currents === "25h" ? `HF radar, ${p.hours ?? "?"} h mean` : "HF radar, latest hour";
-    line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} <span class="dim">(${how})</span>`);
+    line(`Current ${formatCurrent(p.speed_m_s, p.dir_deg)} `, span("dim", `(${how})`));
   }
-  if (!Number.isNaN(ssh)) line(`Sea height ${formatSigned(ssh * 100)} cm <span class="dim">vs. area average</span>`);
+  if (!Number.isNaN(ssh)) line(`Sea height ${formatSigned(ssh * 100)} cm `, span("dim", "vs. area average"));
   // One chlorophyll reading: the product on screen (ADR-033). Latest pass on that view, else daily.
   if (state.layer === "chl" && state.chlMode === "pass") {
     const pass = okLayer(run, "chl_pass");
     const t = typeof pass?.data_time === "string" ? new Date(pass.data_time) : null;
     const when = t ? formatTime(t).replace(/^\w+, /, "") : "?"; // "Dec 6, 12:41 PM"
-    if (!Number.isNaN(chlPass)) line(`Chl ${formatChl(chlPass)} mg/m³ <span class="dim">(PACE pass ${when})</span>`);
-    else if (pass && !cover) line(`<span class="dim">Chl: cloud here in the ${when} pass</span>`);
+    if (!Number.isNaN(chlPass)) line(`Chl ${formatChl(chlPass)} mg/m³ `, span("dim", `(PACE pass ${when})`));
+    else if (pass && !cover) line(span("dim", `Chl: cloud here in the ${when} pass`));
   } else if (!Number.isNaN(chl)) {
     const e = okLayer(run, "chl_gapfilled");
     const lookback = chlAge ? okLayer(run, chlAge)?.lookback_days : undefined;
     const obs = formatChlObs(chlObsAge, e?.data_date as string | undefined, typeof lookback === "number" ? lookback : null);
-    line(`Chl ${formatChl(chl)} mg/m³${obs ? ` <span class="dim">(daily map, ${obs})</span>` : ""}`);
+    line(`Chl ${formatChl(chl)} mg/m³`, ...(obs ? [" ", span("dim", `(daily map, ${obs})`)] : []));
   }
   if (refresh && (popup === null || popup !== before)) return;
   closePopup();

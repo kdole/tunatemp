@@ -541,6 +541,61 @@ try {
     problems.push("early Chlorophyll tap: Chlorophyll options hidden");
   }
   await early.close();
+
+  // Untrusted data (ADR-039). The public site ignores ?data=; on localhost, where it works, markup
+  // in the data shows as text.
+  if (!opts.live) {
+    const OTHER = "https://other.example/";
+    const MARKUP = "<img src=x onerror=window.__injected=1>";
+    const cors = { "access-control-allow-origin": "*" };
+    const open = async (url) => {
+      const p = await browser.newPage({ viewport: { width: 800, height: 600 } });
+      const toOther = [];
+      await p.route(
+        (u) => u.origin !== origin,
+        (route) => {
+          const u = new URL(route.request().url());
+          if (u.hostname === "tunatemp.com") {
+            // The built site, under its public hostname.
+            return route.fulfill({ path: `dist${u.pathname === "/" ? "/index.html" : u.pathname}` });
+          }
+          if (u.href.startsWith(OTHER)) toOther.push(u.href);
+          if (u.href.startsWith(OTHER) || u.origin === DATA_ORIGIN) {
+            const f = fixture(u.href);
+            return f ? route.fulfill({ ...f, headers: cors }) : route.fulfill({ status: 404, headers: cors, body: "" });
+          }
+          if (u.pathname.startsWith("/styles/")) {
+            return route.fulfill({ contentType: "application/json", headers: cors, body: JSON.stringify(STUB_STYLE) });
+          }
+          return route.abort("blockedbyclient");
+        },
+      );
+      await p.goto(`${url}?data=${OTHER}`);
+      await p
+        .waitForFunction(() => document.documentElement.dataset.dataState === "loaded", null, { timeout: TIMEOUT_MS })
+        .catch(() => problems.push(`?data= on ${url}: data never loaded`));
+      return { p, toOther };
+    };
+
+    const pub = await open("https://tunatemp.com/");
+    if (pub.toOther.length) problems.push(`public site used ?data=: ${pub.toOther[0]}`);
+    else console.log("?data= on the public site: ignored");
+    await pub.p.close();
+
+    const header = files.sst_72h_source.header;
+    const codes = header.codes;
+    header.codes = { 1: MARKUP, 2: MARKUP, 3: MARKUP };
+    const local = await open(base);
+    if (!local.toOther.length) problems.push("?data= ignored on localhost");
+    await local.p.mouse.click(440, 360);
+    const text = await local.p.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
+    await local.p.waitForTimeout(300);
+    const ran = await local.p.evaluate(() => !!window.__injected || !!document.querySelector(".readout img"));
+    if (ran || !text?.includes(MARKUP)) problems.push(`markup in the data wasn't shown as text: ${text}`);
+    else console.log("markup in the data: shown as text");
+    await local.p.close();
+    header.codes = codes;
+  }
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
