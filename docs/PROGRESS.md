@@ -21,6 +21,7 @@ _Last updated: 2026-12-15 (security + maintainability audit)_
 - tunatemp.com registered with Cloudflare Registrar, so DNS is already on Cloudflare.
 
 ## In progress
+- **Hardening (2026-12-15, ADR-040).** Content-Security-Policy on the built page, only the deploy job can publish Pages, heartbeat step in `pipeline.yml` (does nothing until the `HEARTBEAT_URL` secret is set), `pipeline/.env` now 600. Smoke passes; checked on the real base map at 800×600. Next: Krishna creates a monitor (hourly, ~3 h grace) and sets `HEARTBEAT_URL`.
 - **Security + maintainability audit (2026-12-15).** First fixes made (ADR-039), pushed 2026-12-15: `?data=` on localhost only, tap readout built from text nodes, `pages.yml` runs the web checks before deploying, actions pinned to commits, Dependabot config. Web tests 53 (+3); the smoke test covers the first two and fails on the old code. CI, the Pages deploy (with its new test steps) and the 04Z hourly run passed; the live site ignores `?data=`. Krishna did the GitHub settings the same day: ruleset `main` (no deletion or force-push, no bypass; confirmed through the API), Dependabot alerts + security updates, read-only workflow token. Next: merge Dependabot PRs #1–#4 (CI green). Remaining from the audit: alert when hourly runs stop, skip re-downloading daily products (MUR, chl, ssh) already held, fallback when the base map style fails, split `main.ts`, slimmer `manifest.json`, doc drift in ARCHITECTURE.md, archive old entries here, `npm audit fix` in `worker/`.
 - **HF radar stall (2026-12-14, ADR-038, pushed).** The 25 h currents had 0 arrows since the 2026-12-13 19Z run: HFRNet stopped updating after 12-13 06Z (NDBC, ERDDAPs and UCSD all stale or down), and our 31 h fetch cut the mean to < 18 hours. Now: 38 h fetch (full mean behind any accepted hour), and `currents.max_age_h: 12` fails the group with "HF radar feed stalled …" (NoRetry), so the app says why instead of drawing nothing; `health` shows "feed stalled (newest N h old)". +3 tests (pipeline 150). Local run on live data: fails in 3 s with the stall message. Next: when HFRNet comes back, confirm `currents_hfr_25h` has ~2,000+ features and `hours_in_window` 25.
 - **Faster first view (2026-12-14, ADR-037, pushed).** Pipeline writes `latest.json` (newest run only); `index.html` starts it before the bundle; the full `manifest.json` loads after the first draw. Grid header and data are fetched together; MUR comes after SST; our layers go on at `style.load`, not `load`. Measured (old vs new build, live data via a local proxy, median of 5): SST drawn 7.57 → 3.56 s at 1.6 Mbit/s + 150 ms, 1.30 → 0.46 s unthrottled. Smoke test checks the latest.json → full list order; +1 pipeline test. Until the first pipeline run after the push writes `latest.json`, the app falls back to `manifest.json`. Next options if wanted: simplify `land.geojson` (788 KB raw, 207 KB gzip, loaded on first view by a MapLibre worker).
@@ -149,7 +150,7 @@ _Last updated: 2026-12-15 (security + maintainability audit)_
 - [x] Cloudflare Worker `tunatemp-dispatch` deployed with `GITHUB_DISPATCH_TOKEN` (2026-12-04)
 - [x] `main` protected: ruleset blocks deletion and force-push, direct pushes still allowed (2026-12-15)
 - [x] Settings → Pages → Source: GitHub Actions
-- [ ] Domain verified in GitHub (account Settings → Pages → Verified domains) — optional, guards against domain takeover
+- [x] Domain verified in GitHub (account Settings → Pages → Verified domains); MFA on GitHub and Cloudflare (Krishna, 2026-12-15)
 - [x] Custom domain `tunatemp.com` set on repo (site live 2026-12-03); confirm Enforce HTTPS is ticked
 - [x] Zone on Cloudflare (registered via Cloudflare Registrar)
 - [x] Pages DNS records (site live over HTTPS, Enforce HTTPS on)
@@ -162,7 +163,7 @@ _Last updated: 2026-12-15 (security + maintainability audit)_
 |---|---|
 | NASA Earthdata login (username/password) | none |
 | Copernicus Marine login | none |
-| Cloudflare R2 API token `tunatemp-pipeline` (Object Read & Write, `tunatemp-data` only) | check in dashboard (created 2026-12-03) |
+| Cloudflare R2 API token `tunatemp-pipeline` (Object Read & Write, `tunatemp-data` only) | none (created 2026-12-03) |
 | GitHub fine-grained PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; kdole/tunatemp: Actions RW only). If it expires, hourly runs stop | ~2027-12-04 (1 year from 2026-12-04; confirm in GitHub settings) |
 | Wrangler OAuth login (local only, for `npm run deploy` / `wrangler secret put` in `worker/`) | logged out after deploy (2026-12-04); `npx wrangler login` when needed, `npx wrangler logout` after |
 | GitHub fine-grained PAT `tunatemp-cli` (local `gh` only; kdole/tunatemp: Actions RW, Secrets RW, Contents R, PRs RW) | ~2027-12-03 (1 year from 2026-12-03) |

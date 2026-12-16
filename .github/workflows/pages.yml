@@ -8,10 +8,9 @@ on:
     paths: ["web/**", "pipeline/config.yaml", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
+# Only the deploy job may publish: the build job runs npm packages (ADR-040).
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -39,7 +38,6 @@ jobs:
       - run: npm run smoke
         env:
           SMOKE_BROWSER_CHANNEL: chrome
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: web/dist
@@ -47,6 +45,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
