@@ -717,13 +717,17 @@ def buoy_obs(ctx: Context) -> list[Vector]:
 
     from tunatemp import buoys as bu
     from tunatemp.landmarks import ndbc_buoys
+    from tunatemp.sources.erddap import only_noaa
 
     raw = ctx.cfg.raw.get("buoys", {})
     max_age_h = float(raw.get("max_age_h", bu.MAX_AGE_H))
     m = float(ctx.cfg.raw.get("landmarks", {}).get("margin_deg", 0.0))
     b = ctx.cfg.bbox
     headers = {"User-Agent": "tunatemp"}
-    with httpx.Client(timeout=20, headers=headers, follow_redirects=True) as client:
+    hooks = {"request": [only_noaa]}
+    with httpx.Client(
+        timeout=20, headers=headers, follow_redirects=True, event_hooks=hooks
+    ) as client:
         r = client.get(bu.STATIONS)
         r.raise_for_status()
         stations = ndbc_buoys(r.text, [b.lon_min - m, b.lat_min - m, b.lon_max + m, b.lat_max + m])

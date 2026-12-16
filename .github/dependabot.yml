@@ -1,26 +1,31 @@
 # Weekly update PRs, one per ecosystem. Security fixes also need "Dependabot security updates" on in
 # the repo settings. Actions are pinned to commits (ADR-039); Dependabot moves the pin and the
-# version comment together.
+# version comment together. `cooldown`: a bad release is usually caught within days, so wait a week;
+# security fixes don't wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       web: { patterns: ["*"] }
   - package-ecosystem: npm
     directory: /worker
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       worker: { patterns: ["*"] }
   - package-ecosystem: uv
     directory: /pipeline
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       pipeline: { patterns: ["*"] }
     # s3fs (via earthaccess) needs aiobotocore, which allows only a narrow range of botocore, so the

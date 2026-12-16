@@ -20,6 +20,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import sys
 import threading
 import time
 import traceback
@@ -33,7 +34,7 @@ from tunatemp.config import Config
 from tunatemp.grid import coast_fill_cells, display_grid, extend_to_coast, open_sea_mask
 from tunatemp.layers import GROUPS, Context, Layer, Vector
 from tunatemp.publish import MANIFEST_KEY, Store, publish_run, run_label
-from tunatemp.util import describe_error, log, with_retries
+from tunatemp.util import describe_error, log, strip_queries, with_retries
 
 # Below this many seconds left in the budget a group isn't started.
 MIN_GROUP_S = 15.0
@@ -247,7 +248,7 @@ def run(
             )
         except Exception as e:  # noqa: BLE001
             if not isinstance(e, GroupTimeout):
-                traceback.print_exc()
+                print(strip_queries(traceback.format_exc()), file=sys.stderr, flush=True)
             err = describe_error(e, 500)
             log(f"{name}: FAILED after {time.monotonic() - g0:.0f}s: {err}", "warning")
             report[name] = {"status": "missing", "s": time.monotonic() - g0, "error": err}

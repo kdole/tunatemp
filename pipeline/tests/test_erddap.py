@@ -317,3 +317,47 @@ def test_from_servers_retries_only_if_some_server_might_recover(monkeypatch):
     with pytest.raises(RuntimeError, match="second: TimeoutError") as e:
         erddap.from_servers(servers, "d", lambda i: i)
     assert not isinstance(e.value, NoRetry)
+
+
+@pytest.mark.parametrize("follow", [True, False])  # as the buoys do, and as `_get` does
+@pytest.mark.parametrize(
+    "target",
+    ["http://coastwatch.pfeg.noaa.gov/x", "https://evil.example/x", "https://evilnoaa.gov/x"],
+)
+def test_redirects_stay_on_noaa_over_https(target, follow):
+    import httpx
+
+    from tunatemp.util import NoRetry
+
+    erddap.reset_hosts()
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        return httpx.Response(302, headers={"location": target})
+
+    with erddap._client() as real:
+        hooks = real.event_hooks
+    client = httpx.Client(transport=httpx.MockTransport(handler), event_hooks=hooks)
+    start = "https://upwell.pfeg.noaa.gov/x"
+    with pytest.raises(NoRetry, match="refused a request outside"):
+        client.get(start, follow_redirects=True) if follow else erddap._get(client, start, "d")
+    assert calls == [start]
+    erddap.reset_hosts()
+
+
+def test_published_errors_have_no_signed_urls():
+    from tunatemp.util import describe_error
+
+    signed = "/f.nc?A-userid=me&Expires=1&Signature=SIG~_-"
+    for text in (
+        f"403 Client Error: Forbidden for url: https://x.cloudfront.net{signed}",
+        f"HTTPSConnectionPool(host='x.cloudfront.net', port=443): Max retries exceeded with url: "
+        f"{signed} (Caused by ResetError)",
+        f"[GET https://x.cloudfront.net:443{signed}]",
+        f"https://noaa.gov.evil.example{signed}",
+    ):
+        msg = describe_error(RuntimeError(text))
+        assert "/f.nc?…" in msg and "SIG" not in msg and "userid" not in msg
+    kept = "[GET https://coastwatch.pfeg.noaa.gov/erddap/griddap/x.json?latitude%5B0%5D]"
+    assert kept in describe_error(RuntimeError(kept))

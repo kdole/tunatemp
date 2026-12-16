@@ -13,12 +13,17 @@ from tunatemp.config import load_config
 
 
 def parse_at(value: str | None) -> datetime:
-    """The run hour: `value` (UTC unless it has an offset) or now, truncated to the hour."""
+    """The run hour: `value` (UTC unless it has an offset) or now, truncated to the hour.
+
+    Not a future hour: it would stay the newest run, hiding the real ones, until that hour came."""
+    now = datetime.now(UTC)
     if value:
         t = datetime.fromisoformat(value.replace("Z", "+00:00"))
         t = t if t.tzinfo else t.replace(tzinfo=UTC)
+        if t > now:
+            raise ValueError(f"--at {value} is in the future (now {now:%Y-%m-%dT%H:%MZ})")
     else:
-        t = datetime.now(UTC)
+        t = now
     return t.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 

@@ -31,9 +31,15 @@ jobs:
       TUNATEMP_CACHE: ${{ github.workspace }}/pipeline/cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: true
+          # The uv version and checksum that come with the pinned action, not today's newest.
+          version: latest-known
+          require-checksums: true
+          # This job has the secrets: don't install from a cache that CI jobs can write (ADR-043).
+          enable-cache: false
       - run: uv sync --locked --no-dev
       # Static inputs (the land mask) — keyed on the config, so a new bbox rebuilds them.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

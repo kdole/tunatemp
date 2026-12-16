@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -25,10 +26,27 @@ class NoRetry(RuntimeError):
     at once."""
 
 
+# A URL's query: after a full URL, or after urllib3's "with url: /path" (no host).
+_QUERY = re.compile(
+    r"""(https?://([^/\s?#:"'<>\]]+)[^\s?"'<>\]]*|with url: /[^\s?]*)\?[^\s"'<>\]]+"""
+)
+
+
+def strip_queries(text: str) -> str:
+    """`text` with URL queries cut to `?…`, because a download redirect can be a signed URL and
+    errors are published in the manifest. NOAA's stay: they're the ERDDAP request, and public."""
+
+    def cut(m: re.Match[str]) -> str:
+        host = (m.group(2) or "").lower()
+        return m.group(0) if host.endswith(".noaa.gov") else f"{m.group(1)}?…"
+
+    return _QUERY.sub(cut, text)
+
+
 def describe_error(e: BaseException, limit: int = 600) -> str:
     """`Type: message`, plus the URL for HTTP client errors (httpx/requests often omit it) and
     the underlying cause when the message alone is vague (e.g. `[Errno 101] Network is
-    unreachable` hiding an IPv4 timeout)."""
+    unreachable` hiding an IPv4 timeout). Safe to publish: see `strip_queries`."""
     parts = [f"{type(e).__name__}: {e}"]
     req = None
     with contextlib.suppress(RuntimeError):  # httpx raises if the request isn't set
@@ -39,7 +57,7 @@ def describe_error(e: BaseException, limit: int = 600) -> str:
     cause = e.__cause__ or e.__context__
     if cause is not None and str(cause) and str(cause) not in parts[0]:
         parts.append(f"(cause: {type(cause).__name__}: {cause})")
-    return " ".join(parts)[:limit]
+    return strip_queries(" ".join(parts))[:limit]
 
 
 def with_retries(fn: Callable[[], Any], attempts: int = 3, sleep=time.sleep) -> Any:
