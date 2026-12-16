@@ -303,3 +303,77 @@ def test_latest_json_is_the_manifest_with_only_the_newest_run(tmp_path):
     assert {k: v for k, v in latest.items() if k != "runs"} == {
         k: v for k, v in full.items() if k != "runs"
     }
+
+
+def test_manifest_marks_layers_whose_files_have_expired():
+    # Published 28.9 days ago (kept), with a layer reused from a run 31 days ago.
+    r = _run("2026-11-04T18Z", "2026-11-04T18:00:00Z")
+    r["layers"] = {
+        "mur_bg": {**_ok("runs/2026-11-02T18Z/20261102T181000Z/", "mur_bg"), "group": "mur"},
+        "sst_24h": _ok("runs/2026-11-04T18Z/20261104T180000Z/", "sst_24h"),
+    }
+    m = update_manifest(
+        {"runs": [r]}, _run("2026-12-03T15Z", "2026-12-03T15:07:00Z"), REGION, NOW, 30
+    )
+    layers = m["runs"][1]["layers"]
+    assert layers["mur_bg"]["status"] == "missing" and layers["mur_bg"]["group"] == "mur"
+    assert layers["sst_24h"]["status"] == "ok"
+
+
+def _held(t, code="abc", **extra):
+    e = _ok("p/", "mur_bg", data_date="2026-12-14", **extra)
+    return {"runs": [{"t": t, "info": {"code": code}, "layers": {"mur_bg": e}}]}
+
+
+def test_reuse_daily_only_while_a_download_could_bring_nothing_new():
+    from tunatemp.run import reuse_daily
+
+    def reuse(m, at, code="abc"):
+        return reuse_daily(m, at, ["mur_bg"], 58, 6, code)
+
+    h = lambda d, hh: datetime(2026, 12, d, hh, tzinfo=UTC)  # noqa: E731
+    layers, day = reuse(_held("2026-12-16T06Z"), h(16, 7))
+    assert day == "2026-12-14" and layers["mur_bg"]["grid"] == "p/mur_bg.grid.bin"
+    # A failed refresh left it carried: still the newest day there is, so no longer "carried".
+    layers, _ = reuse(_held("2026-12-16T06Z", carried_from="2026-12-16T00Z"), h(16, 7))
+    assert "carried_from" not in layers["mur_bg"]
+    assert reuse(_held("2026-12-16T09Z"), h(16, 10)) is None  # 12-15 is due (58 h after 12-14)
+    assert reuse(_held("2026-12-16T05Z"), h(16, 6)) is None  # refresh hour
+    assert reuse(_held("2026-12-16T06Z"), h(16, 7), code="new") is None  # new code: rebuild
+    assert reuse(_held("2026-12-16T06Z", code=None), h(16, 7), code=None) is None  # local run
+    assert reuse(_held("2026-12-15T22Z"), h(16, 7)) is None  # hours without a run
+    assert reuse(_held("2026-12-16T07Z"), h(16, 7)) is None  # only earlier hours count
+    missing = {"runs": [{"t": "2026-12-16T06Z", "info": {"code": "abc"}, "layers": {}}]}
+    assert reuse(missing, h(16, 7)) is None and reuse(None, h(16, 7)) is None
+
+
+def test_run_keeps_a_daily_group_without_downloading(tmp_path, monkeypatch):
+    monkeypatch.setattr("tunatemp.run.open_sea_mask", lambda cfg, lon, lat: None)
+    monkeypatch.setenv("GITHUB_SHA", "abc")
+    calls = []
+
+    def chl(ctx):
+        calls.append(ctx.at.hour)
+        return _chl(ctx)
+
+    chl.layer_names = _chl.layer_names
+    store = LocalStore(tmp_path)
+    fns = {"sst": (_fake_sst, True), "chl": (chl, False)}
+    kw = {"group_fns": fns, "attempts": 1, "sleep": lambda s: None}
+    for hour in (7, 8):  # chl for 12-02: the next day is due from 12-04 14Z
+        assert run(CFG, datetime(2026, 12, 3, hour, tzinfo=UTC), store, **kw) == 0
+    r8, r7 = json.loads((tmp_path / "manifest.json").read_text())["runs"]
+    assert calls == [7]
+    assert r8["layers"]["chl_x"] == r7["layers"]["chl_x"] and "chl" not in r8["layers"]
+    assert r8["info"]["groups"]["chl"]["status"] == "reused" and r8["info"]["code"] == "abc"
+    # Asked for by name: downloads.
+    assert run(CFG, datetime(2026, 12, 3, 9, tzinfo=UTC), store, groups=["sst", "chl"], **kw) == 0
+    assert calls == [7, 9]
+
+
+def test_daily_config_names_real_groups():
+    from tunatemp.layers import GROUPS
+
+    daily = CFG["run"]["daily"]
+    assert set(daily["next_day_h"]) <= set(GROUPS)
+    assert 24 % daily["refresh_every_h"] == 0

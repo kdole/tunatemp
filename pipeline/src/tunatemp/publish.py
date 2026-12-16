@@ -155,6 +155,24 @@ def _parse(t: str) -> datetime:
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
 
+def _uploaded(key: str) -> datetime | None:
+    """When a run file was uploaded, from its key (`runs/<T>/<published>/<name>`)."""
+    try:
+        return datetime.strptime(key.split("/")[2], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+    except (IndexError, ValueError):
+        return None
+
+
+def _drop_expired(run: dict[str, Any], cutoff: datetime) -> dict[str, Any]:
+    layers = dict(run.get("layers") or {})
+    for name, e in layers.items():
+        up = _uploaded(e.get("grid") or e.get("geojson") or "")
+        if up is not None and up < cutoff:
+            gone = {"status": "missing", "error": "its files have expired"}
+            layers[name] = {**gone, **({"group": e["group"]} if "group" in e else {})}
+    return {**run, "layers": layers}
+
+
 def update_manifest(
     old: dict[str, Any] | None,
     run: dict[str, Any],
@@ -162,11 +180,13 @@ def update_manifest(
     now: datetime,
     retention_days: int,
 ) -> dict[str, Any]:
-    """Pure: add `run` (replacing any run with the same `t`), drop expired runs, newest first."""
+    """Pure: add `run` (replacing any run with the same `t`), drop expired runs, newest first.
+    A kept run can use an older run's files (carried or reused layers): those that have expired
+    are marked missing."""
     runs = [r for r in (old or {}).get("runs", []) if r.get("t") != run["t"]]
     runs.append(run)
     cutoff = now - timedelta(days=retention_days - 1)
-    runs = [r for r in runs if _parse(r["published"]) >= cutoff]
+    runs = [_drop_expired(r, cutoff) for r in runs if _parse(r["published"]) >= cutoff]
     runs.sort(key=lambda r: r["t"], reverse=True)
     return {
         "schema": MANIFEST_SCHEMA,

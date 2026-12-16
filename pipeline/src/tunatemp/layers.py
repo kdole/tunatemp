@@ -351,7 +351,7 @@ def days_since_observed(flags: np.ndarray, days: np.ndarray, lookback_days: int)
     return out
 
 
-def newest_filled_day(values: xr.DataArray, what: str, min_frac: float = 0.5) -> int:
+def newest_filled_day(values: xr.DataArray, what: str, min_frac: float = 0.9) -> int:
     """Index of the newest day of a (loaded) daily CMEMS field that has data: at least `min_frac` ×
     the median count of valid cells. CMEMS lists a new day before filling it in, for an hour or for
     most of a day (2026-12-15: chlorophyll for 12-14 was all NaN from 16Z on; ADR-041)."""

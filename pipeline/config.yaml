@@ -113,6 +113,13 @@ run:
   # Daily products can be a few days old; hourly currents go stale fast. SST is never reused
   # (its scenes are cached instead, cache.py).
   carry_forward_h: {mur: 72, chl: 72, chlpass: 24, ssh: 72, currents: 6, buoys: 3}
+  # Daily products: the last run's layers are used again, without a download, until the next day's
+  # map is due (ADR-042). next_day_h = hours from 00Z of the day held until the next day has
+  # appeared at the earliest (2026-12: MUR 60, chl 63, ssh 25), less an hour or two. Every
+  # refresh_every_h the group downloads anyway, to pick up revisions of the same day.
+  daily:
+    refresh_every_h: 6
+    next_day_h: {mur: 58, chl: 62, ssh: 24}
 
 sources:
   # GOES-18 fallback when CoastWatch fails: PO.DAAC hourly files are ~46 MB each, so download at

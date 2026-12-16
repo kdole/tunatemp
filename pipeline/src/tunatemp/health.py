@@ -1,6 +1,7 @@
 """`tunatemp health`: how the hourly runs have gone, read from the published `manifest.json`.
 
-Per group: how often it was ok / carried (reused an earlier run's layers) / missing, its time,
+Per group: how often it was ok (downloaded) / reused (daily product, next day not due) / carried
+(failed, kept an earlier run's layers) / missing, its time,
 and its longest run of consecutive bad hours (how long outages last). Also hours with no
 published run, which servers delivered, and the errors behind each problem, grouped.
 """
@@ -166,9 +167,9 @@ def summarize(manifest: dict[str, Any], now: datetime, days: float) -> Health:
             gs = groups[g]
             st = v.get("status", "?")
             gs.counts[st] += 1
-            if "s" in v:
+            if "s" in v and st != "reused":
                 gs.seconds.append(float(v["s"]))
-            if g in srv:
+            if g in srv and st != "reused":
                 gs.servers[srv[g]] += 1
             # A missing hour (no run) breaks a streak: we can't say what the group would have done.
             contiguous = last_t.get(g) == t - timedelta(hours=1)
@@ -226,7 +227,7 @@ def format_health(h: Health) -> str:
         )
     lines += [
         "",
-        f"{'group':10}{'ok':>5}{'carried':>9}{'missing':>9}{'med s':>8}{'max s':>7}  "
+        f"{'group':10}{'ok':>5}{'reused':>8}{'carried':>9}{'missing':>9}{'med s':>8}{'max s':>7}  "
         "longest bad streak · servers",
     ]
     for g, s in sorted(h.groups.items()):
@@ -234,7 +235,7 @@ def format_health(h: Health) -> str:
         mx = f"{max(s.seconds):.0f}" if s.seconds else "-"
         srv = ", ".join(f"{k} {n}" for k, n in s.servers.most_common())
         lines.append(
-            f"{g:10}{s.counts['ok']:>5}{s.counts['carried']:>9}{s.counts['missing']:>9}"
+            f"{g:10}{s.counts['ok']:>5}{s.counts['reused']:>8}{s.counts['carried']:>9}{s.counts['missing']:>9}"
             f"{med:>8}{mx:>7}  {s.longest_bad_h} h · {srv or '-'}"
         )
     if h.problems:

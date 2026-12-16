@@ -11,7 +11,8 @@ written to the Actions job summary and stored in the manifest run entry as `info
 
 A group that still fails reuses its layers from the newest earlier run that had them (an earlier
 publish of the same hour included), if those are at most `run.carry_forward_h[group]` hours old
-(ADR-024). The entries keep their files (immutable, kept 30 days) and get `carried_from`.
+(ADR-024). The entries keep their files (immutable, kept 30 days) and get `carried_from`. Daily
+products aren't downloaded at all while the day held is the newest there can be (`reuse_daily`).
 """
 
 from __future__ import annotations
@@ -108,6 +109,41 @@ def carry_forward(
     return None
 
 
+def reuse_daily(
+    manifest: dict[str, Any] | None,
+    at: datetime,
+    layer_names: list[str],
+    next_day_h: float,
+    refresh_every_h: int,
+    code: str | None,
+) -> tuple[dict[str, dict[str, Any]], str] | None:
+    """The previous run's entries for a daily product's layers, if a download could bring nothing
+    new: the next day's map isn't due yet, it isn't a refresh hour, and the same code (`code`, the
+    git commit; None locally = never reuse) made that run. Also the data day held. Pure (ADR-042).
+
+    The layers of a failed, carried group qualify too: the day they hold is still the newest there
+    is, so they lose `carried_from`."""
+    if not manifest or not layer_names or not code or at.hour % refresh_every_h == 0:
+        return None
+    before = [r for r in manifest.get("runs", []) if r["t"] < run_label(at)]
+    prev = max(before, key=lambda r: r["t"], default=None)
+    if prev is None or at - parse_label(prev["t"]) > timedelta(hours=refresh_every_h):
+        return None
+    if (prev.get("info") or {}).get("code") != code:
+        return None
+    found = [prev.get("layers", {}).get(n) or {} for n in layer_names]
+    days = {e.get("data_date") for e in found}
+    if any(e.get("status") != "ok" for e in found) or len(days) != 1 or None in days:
+        return None
+    day = days.pop()
+    if at >= datetime.fromisoformat(day).replace(tzinfo=UTC) + timedelta(hours=next_day_h):
+        return None
+    return {
+        n: {k: v for k, v in e.items() if k != "carried_from"}
+        for n, e in zip(layer_names, found, strict=True)
+    }, day
+
+
 def ci_run_url() -> str | None:
     env = os.environ
     if env.get("GITHUB_RUN_ID") and env.get("GITHUB_REPOSITORY"):
@@ -165,6 +201,8 @@ def run(
     carry_h = {
         k: float(v) for k, v in ((cfg.raw.get("run") or {}).get("carry_forward_h") or {}).items()
     }
+    daily = (cfg.raw.get("run") or {}).get("daily") or {}
+    code = os.environ.get("GITHUB_SHA")
     old_manifest: dict[str, Any] | None = None
     old_loaded = False
     files: dict[str, tuple[bytes, str, str | None]] = {}
@@ -174,6 +212,26 @@ def run(
     for name in names:
         fn, is_sst = group_fns[name]
         g0 = time.monotonic()
+        names_fn = getattr(fn, "layer_names", None)
+        layer_names = names_fn(cfg) if names_fn else []
+        # Groups asked for by name (`--layers`) always download.
+        if not groups and name in daily.get("next_day_h", {}):
+            if not old_loaded:
+                old_manifest, old_loaded = _load_manifest(store), True
+            held = reuse_daily(
+                old_manifest,
+                at,
+                layer_names,
+                float(daily["next_day_h"][name]),
+                int(daily["refresh_every_h"]),
+                code,
+            )
+            if held:
+                entries.update(held[0])
+                note = f"next day not due yet; kept {held[1]}"
+                report[name] = {"status": "reused", "s": time.monotonic() - g0, "note": note}
+                log(f"{name}: {note}")
+                continue
         tries = 1 if getattr(fn, "retries_inside", False) else attempts
         left = limits.budget_s - (g0 - t0)
         timeout = min(limits.sst_timeout_s if is_sst else limits.group_timeout_s, left)
@@ -194,8 +252,6 @@ def run(
             log(f"{name}: FAILED after {time.monotonic() - g0:.0f}s: {err}", "warning")
             report[name] = {"status": "missing", "s": time.monotonic() - g0, "error": err}
             entries[name] = {"status": "missing", "error": err}
-            names_fn = getattr(fn, "layer_names", None)
-            layer_names = names_fn(cfg) if names_fn else []
             for layer_name in layer_names:
                 entries[layer_name] = {"status": "missing", "group": name, "error": err}
             if not is_sst and carry_h.get(name, 0) > 0:
@@ -267,6 +323,8 @@ def run(
         "duration_s": round(time.monotonic() - t0, 1),
         "groups": {k: {"status": v["status"], "s": round(v["s"], 1)} for k, v in report.items()},
     }
+    if code:
+        info["code"] = code
     if url := ci_run_url():
         info["ci_run"] = url
     manifest = publish_run(

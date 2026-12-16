@@ -99,3 +99,16 @@ def test_server_name():
 
     assert server_name("https://coastwatch.pfeg.noaa.gov/erddap") == "coastwatch"
     assert server_name("https://dods.ndbc.noaa.gov/thredds") == "ndbc"
+
+
+def test_reused_daily_layers_are_not_problems():
+    m = {
+        "runs": [
+            run("2026-12-05T00Z", {"mur": "ok"}),
+            run("2026-12-05T01Z", {"mur": "reused"}),
+            run("2026-12-05T02Z", {"mur": "reused"}),
+        ]
+    }
+    h = summarize(m, datetime(2026, 12, 5, 2, 30, tzinfo=UTC), 1)
+    assert h.groups["mur"].counts == {"ok": 1, "reused": 2}
+    assert h.groups["mur"].longest_bad_h == 0 and not h.problems

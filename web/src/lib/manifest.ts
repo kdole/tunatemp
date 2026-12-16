@@ -1,7 +1,7 @@
 // manifest.json as written by pipeline/src/tunatemp/publish.py (docs/ARCHITECTURE.md §Manifest).
 
 export interface LayerEntry {
-  status: "ok" | "missing" | "carried"; // "carried" only on group entries (chl, mur, …)
+  status: "ok" | "missing" | "carried"; // "carried" only on the entry of a failed group (chl, mur, …)
   error?: string;
   carried_from?: string; // this run's download failed; layer reused from run "<t>" (ADR-024)
   group?: string;
