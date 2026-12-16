@@ -542,8 +542,8 @@ try {
   }
   await early.close();
 
-  // Untrusted data (ADR-039). The public site ignores ?data=; on localhost, where it works, markup
-  // in the data shows as text.
+  // Untrusted data: the public site ignores ?data=, markup in the data shows as text (ADR-039), and
+  // the page's policy blocks inline script and other hosts (ADR-040).
   if (!opts.live) {
     const OTHER = "https://other.example/";
     const MARKUP = "<img src=x onerror=window.__injected=1>";
@@ -570,23 +570,35 @@ try {
           return route.abort("blockedbyclient");
         },
       );
-      await p.goto(`${url}?data=${OTHER}`);
+      await p.goto(url);
       await p
         .waitForFunction(() => document.documentElement.dataset.dataState === "loaded", null, { timeout: TIMEOUT_MS })
-        .catch(() => problems.push(`?data= on ${url}: data never loaded`));
+        .catch(() => problems.push(`${url}: data never loaded`));
       return { p, toOther };
     };
 
-    const pub = await open("https://tunatemp.com/");
+    const pub = await open(`https://tunatemp.com/?data=${OTHER}`);
     if (pub.toOther.length) problems.push(`public site used ?data=: ${pub.toOther[0]}`);
     else console.log("?data= on the public site: ignored");
+    const blocked = await pub.p.evaluate(async (other) => {
+      const img = document.createElement("div");
+      img.innerHTML = "<img src=data:, onerror=window.__injected=1>";
+      document.body.append(img);
+      const s = document.createElement("script");
+      s.textContent = "window.__injected=1";
+      document.body.append(s);
+      const reached = await fetch(other).then(() => true, () => false);
+      await new Promise((r) => setTimeout(r, 300));
+      return !window.__injected && !reached;
+    }, OTHER);
+    if (!blocked || pub.toOther.length) problems.push("the page's Content-Security-Policy didn't block injected script or another host");
+    else console.log("policy: injected script and other hosts blocked");
     await pub.p.close();
 
     const header = files.sst_72h_source.header;
     const codes = header.codes;
     header.codes = { 1: MARKUP, 2: MARKUP, 3: MARKUP };
     const local = await open(base);
-    if (!local.toOther.length) problems.push("?data= ignored on localhost");
     await local.p.mouse.click(440, 360);
     const text = await local.p.locator(".readout").textContent({ timeout: 10_000 }).catch(() => null);
     await local.p.waitForTimeout(300);

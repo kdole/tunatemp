@@ -144,6 +144,8 @@ Vector layers (Phase 3) have `"geojson": "runs/…/fronts_24h.geojson"` instead 
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | upload via S3 API |
 | `EARTHDATA_USERNAME`, `EARTHDATA_PASSWORD` | PACE / PO.DAAC via `earthaccess` (Earthdata user tokens expire after 60 days, so use username/password) |
 | `COPERNICUSMARINE_SERVICE_USERNAME`, `COPERNICUSMARINE_SERVICE_PASSWORD` | altimetry |
+| `HEARTBEAT_URL` (optional) | pinged after each published run; an uptime monitor alerts when pings stop (ADR-040) |
+
 Worker secret: `GITHUB_DISPATCH_TOKEN`.
 
 CORS on `data.tunatemp.com` (set 2026-12-03): GET/HEAD from `https://tunatemp.com`, `http://localhost:5173` (vite dev), `http://localhost:4173` (vite preview); `Range` allowed; `Content-Length`, `Content-Range`, `Content-Encoding`, `ETag` exposed. Note: Cloudflare's browser check blocks Python's default `Python-urllib` user agent on this domain (error 1010), so scripts reading public URLs must send their own User-Agent. Uploads use the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`, which isn't affected. If anything is ever read with range requests (PMTiles), also allow the `Range` request header and expose `Content-Range`, `Content-Length`, `ETag`.

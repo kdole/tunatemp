@@ -340,6 +340,16 @@ The fixed range comes from MUR daily data 2019–2025 (every 5th day) over the r
 **Alternatives:** An allow-list of data hosts (nothing on the public site needs one); deploying on `workflow_run` after CI (a pipeline failure would hold back web fixes, and the deploy would rebuild untested files).
 **Consequences:** Viewing local pipeline output works as before. Web checks run twice on a web push (CI and deploy), and a flaky smoke test now blocks a deploy; re-run the job. Dependabot PRs need merging.
 
+## ADR-040 — Content-Security-Policy, least-privilege deploy job, heartbeat for hourly runs
+**2026-12-15 · Accepted**
+**Context:** Follow-up hardening after ADR-039. An injection bug could still load any script or contact any host; the Pages build job, which runs npm packages, could also publish the site; nothing outside the app's 12 h banner noticed when hourly runs stopped.
+**Decision:**
+- The built page carries a `Content-Security-Policy` `<meta>` tag (`csp()` in `web/vite.config.ts`): scripts from our own files plus the inline script's hash, connections only to our site, `data.tunatemp.com` and `tiles.openfreemap.org`. The smoke test checks that injected script and other hosts are blocked.
+- In `pages.yml`, only the `deploy` job has `pages: write` and `id-token: write`; the build job reads the repo. `configure-pages` is dropped: its outputs weren't used.
+- `pipeline.yml` ends with a ping to `HEARTBEAT_URL` (repo secret, optional), sent only when the run published. The monitor alerts when pings stop.
+**Alternatives:** Response headers through a Cloudflare proxy in front of Pages (also allows `frame-ancestors`, which a `<meta>` policy can't set; another moving part); having the Worker check `latest.json` (the Worker is one of the things that can stop).
+**Consequences:** A new external host (base map, fonts, data) must be added to the policy or the browser blocks it. The policy isn't applied by `npm run dev`; the built app (`npm run preview`) can't load `?data=` from another host, so use the dev server for local pipeline output.
+
 ## ADR-041 — Copernicus daily layers: use the newest day that has data, not the newest day listed
 **2026-12-15 · Accepted**
 **Context:** CMEMS adds a new day to its daily datasets before filling it in. The pipeline took the last day listed, so chlorophyll was published all-empty with `status: ok`: for one run on 12-13 and 12-14, and from the 2026-12-15 16Z run on until this fix (the 12-14 day still had 0 of 8,466 cells at 2026-12-16 05Z). Altimetry failed on the same thing ("no valid cell over the region") and was carried, so the app blamed a failed download.

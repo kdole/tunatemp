@@ -58,3 +58,11 @@ jobs:
           # shellcheck disable=SC2206 # word splitting is intended
           [ -n "$LAYERS" ] && args+=(--layers $LAYERS)
           uv run --no-dev tunatemp run "${args[@]}"
+      # Tells an uptime monitor that a run published; it alerts when the pings stop (ADR-040).
+      # Does nothing until the HEARTBEAT_URL secret is set, and never fails the run.
+      - name: Heartbeat
+        env:
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+        run: |
+          [ -z "$HEARTBEAT_URL" ] && exit 0
+          curl -fsS -m 10 --retry 3 -o /dev/null "$HEARTBEAT_URL" || echo "::warning::heartbeat ping failed"
