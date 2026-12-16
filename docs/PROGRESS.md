@@ -36,7 +36,7 @@ Ideas, if wanted:
 ## Credentials
 | Credential | Expires |
 |---|---|
-| GitHub PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; Actions read/write). **Hourly runs stop when it expires** | ~2027-12-04 (check the exact date in GitHub settings) |
+| GitHub PAT `tunatemp-dispatch` (Worker secret `GITHUB_DISPATCH_TOKEN`; Actions read/write). **Hourly runs stop when it expires** | 2027-12-03 |
 | GitHub PAT `tunatemp-cli` (local `gh`; Actions, Secrets and PRs read/write, Contents read, so it can't merge) | ~2027-12-03 |
 | Cloudflare R2 token `tunatemp-pipeline` (read/write, `tunatemp-data` only) | never |
 | NASA Earthdata and Copernicus Marine logins | never |
