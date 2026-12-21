@@ -31,6 +31,10 @@ features:
   # snapped, so the label keeps the anglers' number.
   - {name: "601", kind: seamount, lat: 36.983333, lon: -122.85, rank: 1, snap_km: 0, note: "Anglers' name (Coastside waypoint 36°59' 122°51')"}
 
+  # Anglers' name, from a waypoint list Krishna supplied (2026-12-20). Its "/" entries are decimal
+  # minutes, not seconds (one is 36.44.98). Not snapped, to keep the anglers' position.
+  - {name: Deep Reef, kind: bank, lat: 37.355, lon: -122.617167, rank: 3, snap_km: 0, note: "Anglers' name (waypoint 37°21.30' 122°37.03')"}
+
   # --- Monterey Bay and Big Sur ---
   - {name: Ascension Canyon, kind: canyon, lat: 36.916667, lon: -122.466667, rank: 2} # 34731
   - {name: Año Nuevo Canyon, kind: canyon, lat: 36.85, lon: -122.4, rank: 3} # 36202
